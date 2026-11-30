@@ -13,12 +13,20 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.37", features = ["bundled"] }
 thiserror = "2"
 base64 = "0.22"
+# Genera los tipos de TypeScript (src/bindings.ts) a partir de los structs de Rust: `npm run bindings`.
+ts-rs = "11"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+rust_xlsxwriter = "0.105.0"
+calamine = { version = "0.39.0", features = ["dates"] }
 
 [profile.release]
 codegen-units = 1

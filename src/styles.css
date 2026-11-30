@@ -1,3 +1,8 @@
+:root {
+  /* Texto secundario más oscuro que el gris de serie: contraste suficiente para leer bien. */
+  --mantine-color-dimmed: var(--mantine-color-gray-7);
+}
+
 body {
   background: var(--mantine-color-gray-0);
 }
@@ -7,4 +12,14 @@ body {
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
+}
+
+/* Avisos de Inicio: se pueden pulsar para ir al registro. */
+.alert-row:hover {
+  background: var(--mantine-color-gray-0);
+}
+
+/* Filas de tabla que se pueden pulsar para abrir el registro. */
+.clickable-row {
+  cursor: pointer;
 }

@@ -9,22 +9,31 @@ import {
   Select,
   SimpleGrid,
   Stack,
+  Switch,
   Text,
   TextInput,
   Textarea,
 } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
 import { useForm } from "@mantine/form";
+import dayjs from "dayjs";
 
-import { api, errorMessage, type Ownership, type Vehicle, type VehicleInput, type VehicleKind } from "../api";
+import { api, errorMessage, type FuelType, type Ownership, type Vehicle, type VehicleInput, type VehicleKind } from "../api";
 import { fromCents, toCents } from "../lib/format";
+import { FUEL_LABEL, toOptions } from "../lib/labels";
 
 interface FormValues {
   plate: string;
   brand: string;
   model: string;
   kind: VehicleKind;
+  fuelType: FuelType;
+  vin: string;
+  mmaKg: number | string;
   ownership: Ownership;
+  purchaseDate: string | null;
+  purchasePrice: number | string;
+  financed: boolean;
   monthlyCost: number | string;
   registrationDate: string | null;
   contractStart: string | null;
@@ -37,6 +46,7 @@ interface FormValues {
   tachographDue: string | null;
   notes: string;
   currentKm: number | string;
+  costsFrom: string | null;
 }
 
 const euroProps = {
@@ -48,13 +58,12 @@ const euroProps = {
   suffix: " €",
 } as const;
 
-const kmProps = {
+const intProps = {
   thousandSeparator: ".",
   decimalSeparator: ",",
   allowDecimal: false,
   allowNegative: false,
   hideControls: true,
-  suffix: " km",
 } as const;
 
 function DateField(props: { label: string; value: string | null; onChange: (v: string | null) => void; description?: string }) {
@@ -89,7 +98,13 @@ export default function VehicleForm({
       brand: vehicle?.brand ?? "",
       model: vehicle?.model ?? "",
       kind: vehicle?.kind ?? "camion",
+      fuelType: vehicle?.fuelType ?? "diesel",
+      vin: vehicle?.vin ?? "",
+      mmaKg: vehicle?.mmaKg ?? "",
       ownership: vehicle?.ownership ?? "renting",
+      purchaseDate: vehicle?.purchaseDate ?? null,
+      purchasePrice: fromCents(vehicle?.purchasePriceCents ?? null),
+      financed: vehicle?.ownership === "propio" && vehicle.monthlyCostCents != null,
       monthlyCost: fromCents(vehicle?.monthlyCostCents ?? null),
       registrationDate: vehicle?.registrationDate ?? null,
       contractStart: vehicle?.contractStart ?? null,
@@ -102,29 +117,50 @@ export default function VehicleForm({
       tachographDue: vehicle?.tachographDue ?? null,
       notes: vehicle?.notes ?? "",
       currentKm: "",
+      costsFrom: dayjs().startOf("month").format("YYYY-MM-DD"),
     },
     validate: {
       plate: (v) => (v.replace(/[^a-z0-9]/gi, "").length < 4 ? "Indica la matrícula" : null),
+      vin: (v) => {
+        const clean = v.replace(/[^a-z0-9]/gi, "");
+        return clean && clean.length !== 17 ? "El bastidor tiene 17 caracteres" : null;
+      },
     },
   });
 
   const v = form.values;
   const isContract = v.ownership !== "propio";
+  const own = v.ownership === "propio";
+  const heavy = v.mmaKg !== "" && Number(v.mmaKg) > 3500;
+  // Al editar, si cambia la cuota/letra o el seguro, se pregunta desde cuándo vale el cambio
+  // para no reescribir los meses anteriores en los análisis.
+  const hasPaymentsNow = v.ownership !== "propio" || v.financed;
+  const costsChanged =
+    vehicle != null &&
+    ((hasPaymentsNow ? toCents(v.monthlyCost) : null) !== vehicle.monthlyCostCents ||
+      toCents(v.insuranceAnnual) !== vehicle.insuranceAnnualCents);
 
   async function submit(values: FormValues) {
     setSaving(true);
     setError(null);
     const contract = values.ownership !== "propio";
+    // Propio sin financiar: sin letra ni fechas de financiación.
+    const hasPayments = contract || values.financed;
     const input: VehicleInput = {
       plate: values.plate,
       brand: values.brand || null,
       model: values.model || null,
       kind: values.kind,
+      fuelType: values.fuelType,
+      vin: values.vin || null,
+      mmaKg: values.mmaKg === "" ? null : Number(values.mmaKg),
+      purchaseDate: contract ? null : values.purchaseDate,
+      purchasePriceCents: contract ? null : toCents(values.purchasePrice),
       ownership: values.ownership,
-      monthlyCostCents: toCents(values.monthlyCost),
+      monthlyCostCents: hasPayments ? toCents(values.monthlyCost) : null,
       registrationDate: values.registrationDate,
-      contractStart: contract ? values.contractStart : null,
-      contractEnd: contract ? values.contractEnd : null,
+      contractStart: hasPayments ? values.contractStart : null,
+      contractEnd: hasPayments ? values.contractEnd : null,
       contractKmPerYear:
         contract && values.contractKmPerYear !== "" ? Number(values.contractKmPerYear) : null,
       itvDue: values.itvDue,
@@ -133,6 +169,7 @@ export default function VehicleForm({
       insuranceAnnualCents: toCents(values.insuranceAnnual),
       tachographDue: values.tachographDue,
       notes: values.notes || null,
+      costsFrom: costsChanged ? values.costsFrom : null,
     };
     try {
       if (vehicle) {
@@ -174,16 +211,31 @@ export default function VehicleForm({
             allowDeselect={false}
             {...form.getInputProps("kind")}
           />
+          <Select label="Combustible" data={toOptions(FUEL_LABEL)} allowDeselect={false} {...form.getInputProps("fuelType")} />
           <DateField
             label="Fecha de matriculación"
             value={v.registrationDate}
             onChange={(d) => form.setFieldValue("registrationDate", d)}
           />
+          <NumberInput
+            label="MMA"
+            description={heavy ? "Más de 3.500 kg: hace falta carnet C" : "Masa máxima autorizada"}
+            suffix=" kg"
+            {...intProps}
+            {...form.getInputProps("mmaKg")}
+          />
+          <TextInput
+            label="Nº de bastidor"
+            description="17 caracteres (permiso de circulación, E)"
+            styles={{ input: { textTransform: "uppercase", fontFamily: "monospace" } }}
+            {...form.getInputProps("vin")}
+          />
           {!vehicle && (
             <NumberInput
               label="Km actuales"
               description="Lo que marca hoy el cuentakilómetros"
-              {...kmProps}
+              suffix=" km"
+              {...intProps}
               {...form.getInputProps("currentKm")}
             />
           )}
@@ -198,34 +250,44 @@ export default function VehicleForm({
           ]}
           {...form.getInputProps("ownership")}
         />
-        <SimpleGrid cols={isContract ? 4 : 3} style={{ alignItems: "end" }}>
-          <NumberInput
-            label={isContract ? "Cuota mensual" : "Coste mensual"}
-            description={isContract ? "Lo que se paga cada mes" : "Préstamo, amortización… (opcional)"}
-            {...euroProps}
-            {...form.getInputProps("monthlyCost")}
-          />
-          {isContract && (
-            <>
-              <DateField
-                label="Inicio del contrato"
-                value={v.contractStart}
-                onChange={(d) => form.setFieldValue("contractStart", d)}
+        {isContract ? (
+          <SimpleGrid cols={4} style={{ alignItems: "end" }}>
+            <NumberInput label="Cuota mensual" description="Lo que se paga cada mes" {...euroProps} {...form.getInputProps("monthlyCost")} />
+            <DateField label="Inicio del contrato" value={v.contractStart} onChange={(d) => form.setFieldValue("contractStart", d)} />
+            <DateField label="Fin del contrato" value={v.contractEnd} onChange={(d) => form.setFieldValue("contractEnd", d)} />
+            <NumberInput
+              label="Km/año contratados"
+              description="Para avisar antes de pasarse"
+              suffix=" km"
+              {...intProps}
+              {...form.getInputProps("contractKmPerYear")}
+            />
+          </SimpleGrid>
+        ) : (
+          <>
+            <SimpleGrid cols={3} style={{ alignItems: "end" }}>
+              <DateField label="Fecha de compra" value={v.purchaseDate} onChange={(d) => form.setFieldValue("purchaseDate", d)} />
+              <NumberInput label="Precio de compra" {...euroProps} {...form.getInputProps("purchasePrice")} />
+              <Switch
+                label="Comprado con financiación"
+                description="Préstamo o letras pendientes"
+                {...form.getInputProps("financed", { type: "checkbox" })}
               />
-              <DateField
-                label="Fin del contrato"
-                value={v.contractEnd}
-                onChange={(d) => form.setFieldValue("contractEnd", d)}
-              />
-              <NumberInput
-                label="Km/año contratados"
-                description="Para avisar antes de pasarse"
-                {...kmProps}
-                {...form.getInputProps("contractKmPerYear")}
-              />
-            </>
-          )}
-        </SimpleGrid>
+            </SimpleGrid>
+            {own && v.financed && (
+              <SimpleGrid cols={3} style={{ alignItems: "end" }}>
+                <NumberInput label="Letra mensual" {...euroProps} {...form.getInputProps("monthlyCost")} />
+                <DateField label="Primera letra" value={v.contractStart} onChange={(d) => form.setFieldValue("contractStart", d)} />
+                <DateField
+                  label="Última letra"
+                  description="Cuándo se termina de pagar"
+                  value={v.contractEnd}
+                  onChange={(d) => form.setFieldValue("contractEnd", d)}
+                />
+              </SimpleGrid>
+            )}
+          </>
+        )}
 
         <Divider label="Seguro y revisiones" labelPosition="left" mt="xs" />
         <SimpleGrid cols={3} style={{ alignItems: "end" }}>
@@ -244,6 +306,23 @@ export default function VehicleForm({
           />
         </SimpleGrid>
 
+        {costsChanged && (
+          <Alert color="blue" variant="light" title="Has cambiado un importe">
+            <Group align="flex-end" gap="md">
+              <Text size="sm" style={{ flex: 1 }}>
+                Los meses anteriores se quedan con el importe antiguo. ¿Desde qué día vale el nuevo?
+              </Text>
+              <DateInput
+                valueFormat="DD/MM/YYYY"
+                value={v.costsFrom}
+                onChange={(d) => form.setFieldValue("costsFrom", d)}
+                w={160}
+                aria-label="Fecha desde la que vale el nuevo importe"
+              />
+            </Group>
+          </Alert>
+        )}
+
         <Textarea label="Notas" autosize minRows={2} {...form.getInputProps("notes")} />
 
         {error && (
@@ -254,7 +333,7 @@ export default function VehicleForm({
 
         <Group justify="space-between" mt="sm">
           <Text size="xs" c="dimmed">
-            Se avisará en el inicio 30 días antes de cada vencimiento.
+            Se avisará en el inicio 30 días antes de cada vencimiento{own && v.financed ? " y de la última letra" : ""}.
           </Text>
           <Group>
             <Button variant="default" onClick={onCancel}>

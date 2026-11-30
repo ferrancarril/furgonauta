@@ -24,7 +24,9 @@ const euros = (cents: number) => Math.round(cents) / 100;
 const eurFmt = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0, useGrouping: "always" });
 const fmtAxisEuros = (v: number) => eurFmt.format(v);
 const fmtTooltipEuros = (v: number) => fmtEuros(Math.round(v * 100));
-const monthLabel = (m: string) => capitalize(dayjs(`${m}-01`).format("MMM YY"));
+const thisMonth = () => dayjs().format("YYYY-MM");
+// El mes actual va marcado: todavía faltan tickets y gastos por apuntar y no es comparable.
+const monthLabel = (m: string) => capitalize(dayjs(`${m}-01`).format("MMM YY")) + (m === thisMonth() ? " (en curso)" : "");
 const pct = (part: number, total: number) => (total > 0 ? Math.round((part / total) * 100) : 0);
 
 function ChartCard({ title, subtitle, children, table }: { title: string; subtitle?: string; children: React.ReactNode; table?: React.ReactNode }) {
@@ -74,7 +76,7 @@ function insights(a: Analytics): string[] {
     out.push(`La partida más grande es ${name}: ${pct(value, total)} % del coste total (${fmtEuros(value)}).`);
   }
 
-  const done = a.months.filter((m) => m.month < dayjs().format("YYYY-MM"));
+  const done = a.months.filter((m) => m.month < thisMonth());
   if (done.length >= 2) {
     const [prev, last] = done.slice(-2);
     if (prev.totalCents > 0) {
@@ -169,6 +171,13 @@ export default function AnalyticsPage() {
   if (error) return <Alert color="red" title="No se pudo calcular el análisis">{error}</Alert>;
 
   const months = data?.months.length ?? 1;
+  // Las medias solo con meses cerrados: el mes en curso está a medias y las bajaría.
+  const closed = data?.months.filter((m) => m.month < thisMonth()) ?? [];
+  const avgBase = closed.length > 0 ? closed : (data?.months ?? []);
+  const avgMonths = Math.max(avgBase.length, 1);
+  const avgCost = avgBase.reduce((s, m) => s + m.totalCents, 0) / avgMonths;
+  const avgKm = avgBase.reduce((s, m) => s + m.km, 0) / avgMonths;
+  const avgHint = closed.length > 0 && closed.length < months ? "Sin contar el mes en curso" : undefined;
   const costPerKm = data && data.km > 0 ? data.totalCents / data.km : null;
   const fuelTotal = data?.months.reduce((s, m) => s + m.fuelCents, 0) ?? 0;
   const litersTotal = data?.months.reduce((s, m) => s + m.litersCentis, 0) ?? 0;
@@ -199,8 +208,8 @@ export default function AnalyticsPage() {
         <>
           <SimpleGrid cols={{ base: 2, lg: 4 }}>
             <StatTile label="Coste total" value={fmtEuros(data.totalCents)} hint={`${months} ${months === 1 ? "mes" : "meses"}`} />
-            <StatTile label="Coste medio al mes" value={fmtEuros(Math.round(data.totalCents / months))} />
-            <StatTile label="Km recorridos" value={fmtKm(data.km)} hint={`${fmtNumber(Math.round(data.km / months))} km/mes de media`} />
+            <StatTile label="Coste medio al mes" value={fmtEuros(Math.round(avgCost))} hint={avgHint} />
+            <StatTile label="Km recorridos" value={fmtKm(data.km)} hint={`${fmtNumber(Math.round(avgKm))} km/mes de media`} />
             <StatTile
               label="Coste por km"
               value={costPerKm != null ? `${fmtDecimal(costPerKm / 100, "", 2)} €/km` : "—"}
@@ -390,7 +399,8 @@ export default function AnalyticsPage() {
             </ChartCard>
           </SimpleGrid>
 
-          <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="lg">
+          {/* A todo el ancho: la tabla de personal tiene cinco columnas y a media tarjeta se cortaba. */}
+          <SimpleGrid cols={1} spacing="lg">
             <ChartCard title="Precio medio del gasóleo" subtitle="Según los tickets con litros apuntados">
               {monthly.some((m) => m.price != null) ? (
                 <LineChart

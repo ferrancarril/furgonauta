@@ -23,16 +23,19 @@ import dayjs from "dayjs";
 
 import { api, errorMessage, type Expense, type ExpenseCategory } from "../api";
 import AttachmentViewer from "../components/AttachmentViewer";
+import { confirmAction } from "../lib/confirm";
+import { deleteWithUndo } from "../lib/undo";
 import ExpenseForm, { type ExpenseDefaults } from "../components/ExpenseForm";
 import MonthNav from "../components/MonthNav";
 import StatTile from "../components/StatTile";
 import type { Option } from "../components/TicketForm";
+import type { NavIntent } from "../App";
 import { capitalize, fmtDate, fmtEuros, monthRange } from "../lib/format";
 import { CATEGORY_LABEL, CATEGORY_OPTIONS } from "../lib/labels";
 
 type ExpenseModal = { expense: Expense | null; defaults?: ExpenseDefaults; key: number };
 
-export default function ExpensesPage() {
+export default function ExpensesPage({ intent }: { intent?: NavIntent }) {
   const [month, setMonth] = useState(dayjs().format("YYYY-MM"));
   const [rows, setRows] = useState<Expense[] | null>(null);
   const [vehicles, setVehicles] = useState<Option[]>([]);
@@ -86,18 +89,17 @@ export default function ExpensesPage() {
   );
 
   async function remove(x: Expense) {
-    if (!window.confirm(`¿Borrar el gasto de ${fmtEuros(x.amountCents)} del ${fmtDate(x.expenseDate)}?`)) return;
-    try {
-      await api.deleteExpense(x.id);
-      notifications.show({ color: "teal", message: "Gasto borrado" });
-      load();
-    } catch (e) {
-      notifications.show({ color: "red", message: errorMessage(e) });
-    }
+    await deleteWithUndo(() => api.deleteExpense(x.id), "Gasto", load);
   }
 
   async function removePhoto(x: Expense) {
-    if (!window.confirm("¿Quitar la foto de este gasto?")) return;
+    const ok = await confirmAction({
+      title: "Quitar la factura",
+      message: `La foto o PDF del gasto de ${fmtEuros(x.amountCents)} del ${fmtDate(x.expenseDate)} se borrará. El gasto se queda.`,
+      confirmLabel: "Quitar factura",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await api.deleteExpensePhoto(x.id);
       load();
@@ -107,6 +109,11 @@ export default function ExpensesPage() {
   }
 
   const openNew = (defaults?: ExpenseDefaults) => setModal({ expense: null, defaults, key: Date.now() });
+
+  // Desde Inicio («Apuntar un gasto») se llega con el formulario ya abierto.
+  useEffect(() => {
+    if (intent?.action === "new") openNew();
+  }, [intent]);
 
   return (
     <Stack gap="lg">
@@ -190,7 +197,7 @@ export default function ExpensesPage() {
               </Table.Thead>
               <Table.Tbody>
                 {filtered.map((x) => (
-                  <Table.Tr key={x.id}>
+                  <Table.Tr key={x.id} className="clickable-row" onClick={() => setModal({ expense: x, key: Date.now() })}>
                     <Table.Td>
                       <Text size="sm">{fmtDate(x.expenseDate)}</Text>
                     </Table.Td>
@@ -235,7 +242,7 @@ export default function ExpensesPage() {
                         </Badge>
                       )}
                     </Table.Td>
-                    <Table.Td>
+                    <Table.Td onClick={(ev) => ev.stopPropagation()}>
                       <Group gap={2} wrap="nowrap" justify="flex-end">
                         {x.hasPhoto && (
                           <Tooltip label="Ver factura">

@@ -18,12 +18,9 @@ import {
   Title,
   Tooltip,
 } from "@mantine/core";
-import { MonthPickerInput } from "@mantine/dates";
 import { notifications } from "@mantine/notifications";
 import {
   IconCash,
-  IconChevronLeft,
-  IconChevronRight,
   IconDots,
   IconFileInvoice,
   IconGasStation,
@@ -40,6 +37,9 @@ import CashLedger from "../components/CashLedger";
 import CashMovementForm from "../components/CashMovementForm";
 import TicketForm, { type Option, type TicketDefaults } from "../components/TicketForm";
 import AttachmentViewer from "../components/AttachmentViewer";
+import MonthNav from "../components/MonthNav";
+import { confirmAction } from "../lib/confirm";
+import { deleteWithUndo } from "../lib/undo";
 import {
   capitalize,
   fmtDate,
@@ -87,7 +87,6 @@ export default function FuelPage() {
   const [photoFor, setPhotoFor] = useState<Ticket | null>(null);
 
   const { from, to } = monthRange(month);
-  const isCurrentMonth = month === dayjs().format("YYYY-MM");
 
   const load = useCallback(async () => {
     setError(null);
@@ -123,22 +122,20 @@ export default function FuelPage() {
     [tickets],
   );
 
-  const shiftMonth = (n: number) => setMonth(dayjs(`${month}-01`).add(n, "month").format("YYYY-MM"));
   const openNewTicket = (defaults?: TicketDefaults) => setTicketModal({ ticket: null, defaults, key: Date.now() });
 
   async function deleteTicket(t: Ticket) {
-    if (!window.confirm(`¿Borrar el ticket de ${fmtEuros(t.amountCents)} del ${fmtDate(t.ticketDate)} (${t.plate})?`)) return;
-    try {
-      await api.deleteFuelTicket(t.id);
-      notifications.show({ color: "teal", message: "Ticket borrado" });
-      load();
-    } catch (e) {
-      notifications.show({ color: "red", message: errorMessage(e) });
-    }
+    await deleteWithUndo(() => api.deleteFuelTicket(t.id), "Ticket", load);
   }
 
   async function removePhoto(t: Ticket) {
-    if (!window.confirm("¿Quitar la foto de este ticket?")) return;
+    const ok = await confirmAction({
+      title: "Quitar la foto",
+      message: `La foto del ticket de ${t.plate} del ${fmtDate(t.ticketDate)} se borrará. El ticket se queda.`,
+      confirmLabel: "Quitar foto",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await api.deleteTicketPhoto(t.id);
       load();
@@ -157,26 +154,7 @@ export default function FuelPage() {
           <Text c="dimmed">Tickets de gasolinera y efectivo entregado a los trabajadores.</Text>
         </div>
         <Group gap="xs">
-          <ActionIcon variant="default" size="lg" onClick={() => shiftMonth(-1)} aria-label="Mes anterior">
-            <IconChevronLeft size={18} />
-          </ActionIcon>
-          <MonthPickerInput
-            value={`${month}-01`}
-            onChange={(v) => v && setMonth(v.slice(0, 7))}
-            valueFormat="MMMM YYYY"
-            maxDate={dayjs().format("YYYY-MM-DD")}
-            w={170}
-            styles={{ input: { textTransform: "capitalize" } }}
-          />
-          <ActionIcon
-            variant="default"
-            size="lg"
-            onClick={() => shiftMonth(1)}
-            disabled={isCurrentMonth}
-            aria-label="Mes siguiente"
-          >
-            <IconChevronRight size={18} />
-          </ActionIcon>
+          <MonthNav month={month} onChange={setMonth} />
           <Button variant="light" leftSection={<IconCash size={18} />} onClick={() => setCashModal({ kind: "entrega" })}>
             Entregar dinero
           </Button>
@@ -254,7 +232,7 @@ export default function FuelPage() {
                   </Table.Thead>
                   <Table.Tbody>
                     {tickets.map((t) => (
-                      <Table.Tr key={t.id}>
+                      <Table.Tr key={t.id} className="clickable-row" onClick={() => setTicketModal({ ticket: t, key: Date.now() })}>
                         <Table.Td>
                           <Text size="sm">{fmtDate(t.ticketDate)}</Text>
                         </Table.Td>
@@ -292,7 +270,7 @@ export default function FuelPage() {
                             </Badge>
                           )}
                         </Table.Td>
-                        <Table.Td>
+                        <Table.Td onClick={(ev) => ev.stopPropagation()}>
                           <Group gap={2} wrap="nowrap" justify="flex-end">
                             {t.hasPhoto && (
                               <Tooltip label="Ver foto">

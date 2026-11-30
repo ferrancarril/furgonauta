@@ -20,7 +20,7 @@ import { useForm } from "@mantine/form";
 import { IconPaperclip } from "@tabler/icons-react";
 
 import { api, errorMessage, type Expense, type ExpenseCategory, type ExpenseInput, type Team } from "../api";
-import { fileExtension, PHOTO_ACCEPT, readFileBase64 } from "../lib/files";
+import { PHOTO_ACCEPT, preparePhoto } from "../lib/files";
 import { todayIso } from "../lib/format";
 import { CATEGORY_OPTIONS, VEHICLE_CATEGORIES } from "../lib/labels";
 import type { Option } from "./TicketForm";
@@ -61,6 +61,7 @@ export default function ExpenseForm({
   onCancel: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [photo, setPhoto] = useState<File | null>(null);
   const [savedId, setSavedId] = useState<number | null>(expense?.id ?? null);
@@ -103,6 +104,7 @@ export default function ExpenseForm({
   async function save(values: FormValues, again: boolean) {
     setSaving(true);
     setError(null);
+    setPhotoError(null);
     const input: ExpenseInput = {
       expenseDate: values.expenseDate!,
       category: values.category!,
@@ -118,7 +120,15 @@ export default function ExpenseForm({
     try {
       const saved = savedId != null ? await api.updateExpense(savedId, input) : await api.createExpense(input);
       setSavedId(saved.id);
-      if (photo) await api.setExpensePhoto(saved.id, await readFileBase64(photo), fileExtension(photo.name));
+      if (photo) {
+        try {
+          const p = await preparePhoto(photo);
+          await api.setExpensePhoto(saved.id, p.base64, p.ext);
+        } catch (e) {
+          setPhotoError(`El gasto sí se ha guardado, pero la factura no: ${errorMessage(e)}. Prueba a adjuntarla otra vez.`);
+          return;
+        }
+      }
       onSaved(again ? { expenseDate: input.expenseDate, category: input.category } : null);
     } catch (e) {
       setError(errorMessage(e));
@@ -219,6 +229,11 @@ export default function ExpenseForm({
           <Text size="xs" c="dimmed">
             El seguro de cada vehículo ya se cuenta desde su ficha. Usa esta categoría solo para otros seguros.
           </Text>
+        )}
+        {photoError && (
+          <Alert color="orange" title="Falta la foto">
+            {photoError}
+          </Alert>
         )}
         {error && (
           <Alert color="red" title="No se ha guardado">

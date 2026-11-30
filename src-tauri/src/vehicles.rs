@@ -1,5 +1,6 @@
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::error::{AppError, AppResult};
 use crate::odometer;
@@ -7,15 +8,25 @@ use crate::util::{clean, clean_date, today, DATE_FMT};
 
 pub const KINDS: &[&str] = &["furgoneta", "camion", "otro"];
 pub const OWNERSHIPS: &[&str] = &["propio", "renting", "leasing"];
+pub const FUEL_TYPES: &[&str] = &["diesel", "gasolina", "electrico", "hibrido", "glp", "gnc", "otro"];
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct VehicleInput {
     pub plate: String,
     pub brand: Option<String>,
     pub model: Option<String>,
+    #[ts(type = "\"furgoneta\" | \"camion\" | \"otro\"")]
     pub kind: String,
+    #[ts(type = "\"diesel\" | \"gasolina\" | \"electrico\" | \"hibrido\" | \"glp\" | \"gnc\" | \"otro\"")]
+    pub fuel_type: String,
+    pub vin: Option<String>,
+    pub mma_kg: Option<i64>,
+    pub purchase_date: Option<String>,
+    pub purchase_price_cents: Option<i64>,
+    #[ts(type = "\"propio\" | \"renting\" | \"leasing\"")]
     pub ownership: String,
+    /// Cuota de renting/leasing o letra de la financiación si es propio.
     pub monthly_cost_cents: Option<i64>,
     pub registration_date: Option<String>,
     pub contract_start: Option<String>,
@@ -27,16 +38,56 @@ pub struct VehicleInput {
     pub insurance_annual_cents: Option<i64>,
     pub tachograph_due: Option<String>,
     pub notes: Option<String>,
+    /// Si cambian la cuota/letra o el seguro, desde qué fecha valen los importes nuevos
+    /// (por defecto, hoy). Los meses anteriores conservan los importes antiguos.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub costs_from: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+/// Importes de un vehículo vigentes desde una fecha.
+#[derive(Debug, Clone)]
+pub struct CostRow {
+    pub valid_from: String,
+    pub monthly_cost_cents: Option<i64>,
+    pub insurance_annual_cents: Option<i64>,
+}
+
+/// Histórico de importes del vehículo, del más antiguo al más reciente.
+pub fn cost_history(conn: &Connection, vehicle_id: i64) -> AppResult<Vec<CostRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT valid_from, monthly_cost_cents, insurance_annual_cents FROM vehicle_cost_history \
+         WHERE vehicle_id = ?1 ORDER BY valid_from",
+    )?;
+    let rows = stmt
+        .query_map([vehicle_id], |r| {
+            Ok(CostRow { valid_from: r.get(0)?, monthly_cost_cents: r.get(1)?, insurance_annual_cents: r.get(2)? })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+/// Importes vigentes en una fecha: la última fila que empieza antes o ese día.
+pub fn costs_at<'a>(history: &'a [CostRow], date: &str) -> Option<&'a CostRow> {
+    history.iter().rev().find(|c| c.valid_from.as_str() <= date).or(history.first())
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Vehicle {
     pub id: i64,
     pub plate: String,
     pub brand: Option<String>,
     pub model: Option<String>,
+    #[ts(type = "\"furgoneta\" | \"camion\" | \"otro\"")]
     pub kind: String,
+    #[ts(type = "\"diesel\" | \"gasolina\" | \"electrico\" | \"hibrido\" | \"glp\" | \"gnc\" | \"otro\"")]
+    pub fuel_type: String,
+    pub vin: Option<String>,
+    pub mma_kg: Option<i64>,
+    pub purchase_date: Option<String>,
+    pub purchase_price_cents: Option<i64>,
+    #[ts(type = "\"propio\" | \"renting\" | \"leasing\"")]
     pub ownership: String,
     pub monthly_cost_cents: Option<i64>,
     pub registration_date: Option<String>,
@@ -50,11 +101,13 @@ pub struct Vehicle {
     pub tachograph_due: Option<String>,
     pub notes: Option<String>,
     pub active: bool,
+    /// Día en que salió de la flota (si está de baja).
+    pub deactivated_on: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct VehicleListItem {
     #[serde(flatten)]
@@ -67,7 +120,8 @@ pub struct VehicleListItem {
 const COLUMNS: &str = "id, plate, brand, model, kind, ownership, monthly_cost_cents, \
     registration_date, contract_start, contract_end, contract_km_per_year, itv_due, \
     insurance_company, insurance_due, insurance_annual_cents, tachograph_due, notes, \
-    active, created_at, updated_at";
+    active, created_at, updated_at, fuel_type, vin, mma_kg, purchase_date, purchase_price_cents, \
+    deactivated_on";
 
 fn from_row(r: &Row) -> rusqlite::Result<Vehicle> {
     Ok(Vehicle {
@@ -76,6 +130,11 @@ fn from_row(r: &Row) -> rusqlite::Result<Vehicle> {
         brand: r.get(2)?,
         model: r.get(3)?,
         kind: r.get(4)?,
+        fuel_type: r.get(20)?,
+        vin: r.get(21)?,
+        mma_kg: r.get(22)?,
+        purchase_date: r.get(23)?,
+        purchase_price_cents: r.get(24)?,
         ownership: r.get(5)?,
         monthly_cost_cents: r.get(6)?,
         registration_date: r.get(7)?,
@@ -89,6 +148,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Vehicle> {
         tachograph_due: r.get(15)?,
         notes: r.get(16)?,
         active: r.get(17)?,
+        deactivated_on: r.get(25)?,
         created_at: r.get(18)?,
         updated_at: r.get(19)?,
     })
@@ -114,13 +174,24 @@ fn validate(input: VehicleInput) -> AppResult<VehicleInput> {
     if !OWNERSHIPS.contains(&input.ownership.as_str()) {
         return Err(AppError::validation("Régimen no válido (propio, renting o leasing)"));
     }
+    if !FUEL_TYPES.contains(&input.fuel_type.as_str()) {
+        return Err(AppError::validation("Combustible no válido"));
+    }
     for (value, field) in [
         (input.monthly_cost_cents, "coste mensual"),
         (input.insurance_annual_cents, "coste del seguro"),
+        (input.purchase_price_cents, "precio de compra"),
     ] {
         if value.is_some_and(|v| v < 0) {
             return Err(AppError::validation(format!("El {field} no puede ser negativo")));
         }
+    }
+    if input.mma_kg.is_some_and(|v| v <= 0) {
+        return Err(AppError::validation("La MMA debe ser mayor que 0"));
+    }
+    let vin = clean(input.vin).map(|v| normalize_plate(&v));
+    if vin.as_deref().is_some_and(|v| v.len() != 17) {
+        return Err(AppError::validation("El número de bastidor (VIN) debe tener 17 caracteres"));
     }
     if input.contract_km_per_year.is_some_and(|v| v <= 0) {
         return Err(AppError::validation("Los km/año contratados deben ser mayores que 0"));
@@ -141,6 +212,11 @@ fn validate(input: VehicleInput) -> AppResult<VehicleInput> {
         brand: clean(input.brand),
         model: clean(input.model),
         kind: input.kind,
+        fuel_type: input.fuel_type,
+        vin,
+        mma_kg: input.mma_kg,
+        purchase_date: clean_date(input.purchase_date, "fecha de compra")?,
+        purchase_price_cents: input.purchase_price_cents,
         ownership: input.ownership,
         monthly_cost_cents: input.monthly_cost_cents,
         registration_date: clean_date(input.registration_date, "fecha de matriculación")?,
@@ -153,6 +229,7 @@ fn validate(input: VehicleInput) -> AppResult<VehicleInput> {
         insurance_annual_cents: input.insurance_annual_cents,
         tachograph_due: clean_date(input.tachograph_due, "revisión del tacógrafo")?,
         notes: clean(input.notes),
+        costs_from: clean_date(input.costs_from, "fecha de los nuevos importes")?,
     })
 }
 
@@ -213,20 +290,29 @@ pub fn create(conn: &Connection, input: VehicleInput, current_km: Option<i64>) -
     }
     ensure_plate_free(conn, &v.plate, None)?;
 
-    let tx = conn.unchecked_transaction()?;
+    let tx = crate::util::Atomic::begin(conn)?;
     tx.execute(
         "INSERT INTO vehicles (plate, brand, model, kind, ownership, monthly_cost_cents, \
          registration_date, contract_start, contract_end, contract_km_per_year, itv_due, \
-         insurance_company, insurance_due, insurance_annual_cents, tachograph_due, notes) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+         insurance_company, insurance_due, insurance_annual_cents, tachograph_due, notes, \
+         fuel_type, vin, mma_kg, purchase_date, purchase_price_cents) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
+         ?17, ?18, ?19, ?20, ?21)",
         params![
             v.plate, v.brand, v.model, v.kind, v.ownership, v.monthly_cost_cents,
             v.registration_date, v.contract_start, v.contract_end, v.contract_km_per_year,
             v.itv_due, v.insurance_company, v.insurance_due, v.insurance_annual_cents,
-            v.tachograph_due, v.notes
+            v.tachograph_due, v.notes, v.fuel_type, v.vin, v.mma_kg, v.purchase_date,
+            v.purchase_price_cents
         ],
     )?;
     let id = tx.last_insert_rowid();
+    // Los importes iniciales valen para todo el pasado.
+    tx.execute(
+        "INSERT INTO vehicle_cost_history (vehicle_id, valid_from, monthly_cost_cents, insurance_annual_cents) \
+         VALUES (?1, '0001-01-01', ?2, ?3)",
+        params![id, v.monthly_cost_cents, v.insurance_annual_cents],
+    )?;
     if let Some(km) = current_km {
         tx.execute(
             "INSERT INTO odometer_readings (vehicle_id, reading_date, km) VALUES (?1, ?2, ?3)",
@@ -239,34 +325,62 @@ pub fn create(conn: &Connection, input: VehicleInput, current_km: Option<i64>) -
 
 pub fn update(conn: &Connection, id: i64, input: VehicleInput) -> AppResult<Vehicle> {
     let v = validate(input)?;
-    get(conn, id)?;
+    let old = get(conn, id)?;
     ensure_plate_free(conn, &v.plate, Some(id))?;
-    conn.execute(
+    let tx = crate::util::Atomic::begin(conn)?;
+    if old.monthly_cost_cents != v.monthly_cost_cents || old.insurance_annual_cents != v.insurance_annual_cents {
+        let from = v.costs_from.clone().unwrap_or_else(|| today().format(DATE_FMT).to_string());
+        tx.execute(
+            "INSERT INTO vehicle_cost_history (vehicle_id, valid_from, monthly_cost_cents, insurance_annual_cents) \
+             VALUES (?1, ?2, ?3, ?4) ON CONFLICT (vehicle_id, valid_from) DO UPDATE SET \
+             monthly_cost_cents = excluded.monthly_cost_cents, insurance_annual_cents = excluded.insurance_annual_cents",
+            params![id, from, v.monthly_cost_cents, v.insurance_annual_cents],
+        )?;
+        // Una fecha anterior a cambios posteriores ya registrados los deja sin efecto.
+        tx.execute(
+            "DELETE FROM vehicle_cost_history WHERE vehicle_id = ?1 AND valid_from > ?2",
+            params![id, from],
+        )?;
+    }
+    tx.execute(
         "UPDATE vehicles SET plate = ?1, brand = ?2, model = ?3, kind = ?4, ownership = ?5, \
          monthly_cost_cents = ?6, registration_date = ?7, contract_start = ?8, \
          contract_end = ?9, contract_km_per_year = ?10, itv_due = ?11, \
          insurance_company = ?12, insurance_due = ?13, insurance_annual_cents = ?14, \
-         tachograph_due = ?15, notes = ?16, updated_at = datetime('now', 'localtime') \
-         WHERE id = ?17",
+         tachograph_due = ?15, notes = ?16, fuel_type = ?17, vin = ?18, mma_kg = ?19, \
+         purchase_date = ?20, purchase_price_cents = ?21, \
+         updated_at = datetime('now', 'localtime') WHERE id = ?22",
         params![
             v.plate, v.brand, v.model, v.kind, v.ownership, v.monthly_cost_cents,
             v.registration_date, v.contract_start, v.contract_end, v.contract_km_per_year,
             v.itv_due, v.insurance_company, v.insurance_due, v.insurance_annual_cents,
-            v.tachograph_due, v.notes, id
+            v.tachograph_due, v.notes, v.fuel_type, v.vin, v.mma_kg, v.purchase_date,
+            v.purchase_price_cents, id
         ],
     )?;
+    tx.commit()?;
     get(conn, id)
 }
 
-/// Dar de baja / reactivar. No se borra para conservar el histórico de km y gastos.
-pub fn set_active(conn: &Connection, id: i64, active: bool) -> AppResult<Vehicle> {
-    let changed = conn.execute(
-        "UPDATE vehicles SET active = ?1, updated_at = datetime('now', 'localtime') WHERE id = ?2",
-        params![active, id],
-    )?;
-    if changed == 0 {
-        return Err(AppError::NotFound);
+/// Retirar de la flota (en una fecha, por defecto hoy) o volver a activar.
+/// No se borra nada para conservar el histórico de km y gastos. Al retirarlo se cierra su equipo.
+pub fn set_active(conn: &Connection, id: i64, active: bool, date: Option<String>) -> AppResult<Vehicle> {
+    get(conn, id)?;
+    let tx = crate::util::Atomic::begin(conn)?;
+    if active {
+        tx.execute(
+            "UPDATE vehicles SET active = 1, deactivated_on = NULL, updated_at = datetime('now', 'localtime') WHERE id = ?1",
+            [id],
+        )?;
+    } else {
+        let date = clean_date(date, "fecha de baja")?.unwrap_or_else(|| today().format(DATE_FMT).to_string());
+        tx.execute(
+            "UPDATE vehicles SET active = 0, deactivated_on = ?1, updated_at = datetime('now', 'localtime') WHERE id = ?2",
+            params![date, id],
+        )?;
+        crate::teams::end_open_for(&tx, Some(id), None, &date)?;
     }
+    tx.commit()?;
     get(conn, id)
 }
 
@@ -281,6 +395,11 @@ pub mod tests {
             brand: Some("Iveco".into()),
             model: Some("Daily".into()),
             kind: "camion".into(),
+            fuel_type: "diesel".into(),
+            vin: None,
+            mma_kg: Some(3_500),
+            purchase_date: None,
+            purchase_price_cents: None,
             ownership: "renting".into(),
             monthly_cost_cents: Some(85_000),
             registration_date: Some("2022-03-15".into()),
@@ -293,7 +412,52 @@ pub mod tests {
             insurance_annual_cents: None,
             tachograph_due: None,
             notes: Some("   ".into()),
+            costs_from: None,
         }
+    }
+
+    #[test]
+    fn cost_changes_keep_history() {
+        let conn = open_in_memory().unwrap();
+        let v = create(&conn, sample("1234BCD"), None).unwrap();
+        let mut input = sample("1234BCD");
+        input.monthly_cost_cents = Some(95_000);
+        input.costs_from = Some("2026-06-01".into());
+        update(&conn, v.id, input).unwrap();
+        let h = cost_history(&conn, v.id).unwrap();
+        assert_eq!(costs_at(&h, "2026-05-31").unwrap().monthly_cost_cents, Some(85_000));
+        assert_eq!(costs_at(&h, "2026-06-15").unwrap().monthly_cost_cents, Some(95_000));
+        // Editar otra cosa no añade filas.
+        let mut same = sample("1234BCD");
+        same.monthly_cost_cents = Some(95_000);
+        same.model = Some("Daily 35".into());
+        update(&conn, v.id, same).unwrap();
+        assert_eq!(cost_history(&conn, v.id).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn retiring_a_vehicle_sets_the_date_and_ends_its_team() {
+        let conn = open_in_memory().unwrap();
+        let v = create(&conn, sample("1234BCD"), None).unwrap();
+        let e = crate::employees::create(&conn, crate::employees::tests::sample("Ana")).unwrap();
+        crate::teams::create(
+            &conn,
+            crate::teams::TeamInput {
+                vehicle_id: v.id,
+                driver_id: e.id,
+                helper_id: None,
+                start_date: "2026-01-01".into(),
+                end_date: None,
+                notes: None,
+            },
+        )
+        .unwrap();
+        let off = set_active(&conn, v.id, false, Some("2026-10-15".into())).unwrap();
+        assert_eq!(off.deactivated_on.as_deref(), Some("2026-10-15"));
+        assert!(crate::teams::of_vehicle_on(&conn, v.id, "2026-10-16").unwrap().is_none());
+        assert!(crate::teams::of_vehicle_on(&conn, v.id, "2026-10-15").unwrap().is_some());
+        let on = set_active(&conn, v.id, true, None).unwrap();
+        assert_eq!(on.deactivated_on, None);
     }
 
     #[test]
@@ -304,6 +468,31 @@ pub mod tests {
         assert_eq!(v.notes, None);
         let err = create(&conn, sample("1234-BCD"), None).unwrap_err();
         assert!(err.to_string().contains("Ya existe"));
+    }
+
+    #[test]
+    fn own_vehicle_with_financing_and_details() {
+        let conn = open_in_memory().unwrap();
+        let mut input = sample("1234BCD");
+        input.ownership = "propio".into();
+        input.fuel_type = "gasolina".into();
+        input.vin = Some("vf1 ma000 123456789".into());
+        input.purchase_date = Some("2024-02-01".into());
+        input.purchase_price_cents = Some(3_200_000);
+        input.monthly_cost_cents = Some(55_000);
+        input.contract_start = Some("2024-02-01".into());
+        input.contract_end = Some("2028-01-31".into());
+        let v = create(&conn, input, None).unwrap();
+        assert_eq!(v.fuel_type, "gasolina");
+        assert_eq!(v.vin.as_deref(), Some("VF1MA000123456789"));
+        assert_eq!(v.contract_end.as_deref(), Some("2028-01-31"));
+
+        let mut bad = sample("5678BCD");
+        bad.vin = Some("CORTO".into());
+        assert!(create(&conn, bad, None).is_err());
+        let mut bad = sample("5678BCD");
+        bad.fuel_type = "carbon".into();
+        assert!(create(&conn, bad, None).is_err());
     }
 
     #[test]
@@ -327,7 +516,7 @@ pub mod tests {
     fn deactivated_vehicles_are_hidden_by_default() {
         let conn = open_in_memory().unwrap();
         let v = create(&conn, sample("1234BCD"), None).unwrap();
-        set_active(&conn, v.id, false).unwrap();
+        set_active(&conn, v.id, false, None).unwrap();
         assert!(list(&conn, false).unwrap().is_empty());
         assert_eq!(list(&conn, true).unwrap().len(), 1);
     }

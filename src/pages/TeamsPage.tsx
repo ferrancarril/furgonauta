@@ -25,6 +25,7 @@ import { IconDots, IconFlagCheck, IconPencil, IconPlus, IconTrash, IconTruck, Ic
 
 import { api, errorMessage, type EmployeeListItem, type Team, type TeamInput, type VehicleListItem } from "../api";
 import { fmtDate, todayIso } from "../lib/format";
+import { deleteWithUndo } from "../lib/undo";
 
 interface FormValues {
   vehicleId: string | null;
@@ -180,13 +181,7 @@ export default function TeamsPage() {
   }
 
   async function remove(t: Team) {
-    if (!window.confirm(`¿Borrar este equipo de ${t.plate}? Úsalo solo si se creó por error; para un cambio, termina el equipo.`)) return;
-    try {
-      await api.deleteTeam(t.id);
-      load();
-    } catch (e) {
-      notifications.show({ color: "red", message: errorMessage(e) });
-    }
+    await deleteWithUndo(() => api.deleteTeam(t.id), "Equipo", load);
   }
 
   const person = (id: number | null, name: string | null) => {

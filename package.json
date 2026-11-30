@@ -7,8 +7,10 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "bindings": "cd src-tauri && cargo test bindings",
     "tauri": "tauri",
     "app": "tauri dev",
+    "demo": "tauri dev -- -- --demo",
     "installer": "tauri build"
   },
   "dependencies": {
@@ -17,9 +19,12 @@
     "@mantine/dates": "^8.3.0",
     "@mantine/form": "^8.3.0",
     "@mantine/hooks": "^8.3.0",
+    "@mantine/modals": "^8.3.18",
     "@mantine/notifications": "^8.3.0",
     "@tabler/icons-react": "^3.34.0",
     "@tauri-apps/api": "^2.8.0",
+    "@tauri-apps/plugin-dialog": "^2.8.4",
+    "@tauri-apps/plugin-opener": "^2.7.3",
     "dayjs": "^1.11.13",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

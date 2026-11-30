@@ -1,33 +1,45 @@
 import { useEffect, useState } from "react";
-import { AppShell, Badge, Group, NavLink, ScrollArea, Stack, Text, ThemeIcon, Title, Tooltip } from "@mantine/core";
+import { Alert, AppShell, Group, NavLink, ScrollArea, Stack, Text, ThemeIcon, Title, UnstyledButton } from "@mantine/core";
 import {
+  IconAlertTriangle,
   IconBeach,
   IconChartBar,
-  IconDatabase,
+  IconCircleCheck,
+  IconFileDescription,
+  IconFileSpreadsheet,
+  IconFlask,
   IconGasStation,
   IconGauge,
   IconLayoutDashboard,
   IconReceipt2,
-  IconRoute,
   IconTruck,
+  IconUsb,
   IconUsers,
   IconUsersGroup,
 } from "@tabler/icons-react";
 
-import { api, type AppInfo } from "./api";
+import { api, type AppInfo, type BackupStatus } from "./api";
+import { confirmDiscard } from "./lib/dirty";
 import AbsencesPage from "./pages/AbsencesPage";
 import AnalyticsPage from "./pages/AnalyticsPage";
+import BackupsPage from "./pages/BackupsPage";
 import DashboardPage from "./pages/DashboardPage";
 import DailyKmPage from "./pages/DailyKmPage";
+import DocumentsPage from "./pages/DocumentsPage";
 import EmployeesPage from "./pages/EmployeesPage";
 import ExpensesPage from "./pages/ExpensesPage";
 import FuelPage from "./pages/FuelPage";
+import ImportExportPage from "./pages/ImportExportPage";
 import TeamsPage from "./pages/TeamsPage";
 import VehiclesPage from "./pages/VehiclesPage";
 
 export type Page =
   | "inicio" | "km" | "combustible" | "gastos" | "analisis"
-  | "vehiculos" | "trabajadores" | "equipos" | "vacaciones";
+  | "vehiculos" | "trabajadores" | "equipos" | "vacaciones" | "documentos"
+  | "importar" | "copias";
+
+/** Al navegar se puede pedir que la página abra directamente un formulario o un registro. */
+export type NavIntent = { action?: "new"; vehicleId?: number; employeeId?: number; tab?: "nominas" } | undefined;
 
 type NavItem = { id: Page; label: string; icon: typeof IconTruck };
 
@@ -49,24 +61,67 @@ const SECTIONS: { title: string | null; items: NavItem[] }[] = [
       { id: "trabajadores", label: "Trabajadores", icon: IconUsers },
       { id: "equipos", label: "Equipos", icon: IconUsersGroup },
       { id: "vacaciones", label: "Vacaciones y bajas", icon: IconBeach },
+      { id: "documentos", label: "Documentos", icon: IconFileDescription },
+    ],
+  },
+  {
+    title: "Datos",
+    items: [
+      { id: "importar", label: "Importar y exportar", icon: IconFileSpreadsheet },
+      { id: "copias", label: "Copias de seguridad", icon: IconUsb },
     ],
   },
 ];
 
-const COMING_SOON: { label: string; icon: typeof IconTruck }[] = [
-  { label: "Rutas e ingresos", icon: IconRoute },
-];
+function BackupFooter({ status, onOpen }: { status: BackupStatus | null; onOpen: () => void }) {
+  if (!status) return null;
+  const days = status.daysSinceExternal;
+  const ok = !status.dailyError && days != null && days <= 7;
+  const text = status.dailyError
+    ? "La copia diaria ha fallado"
+    : days == null
+      ? "Sin copia en USB todavía"
+      : days === 0
+        ? "Copia en USB: hoy"
+        : `Copia en USB: hace ${days} ${days === 1 ? "día" : "días"}`;
+  return (
+    <UnstyledButton onClick={onOpen} px="sm" py="xs" style={{ borderRadius: "var(--mantine-radius-md)" }}>
+      <Group gap={8} wrap="nowrap">
+        {ok ? (
+          <IconCircleCheck size={18} color="var(--mantine-color-teal-6)" />
+        ) : (
+          <IconAlertTriangle size={18} color="var(--mantine-color-orange-6)" />
+        )}
+        <Text size="sm" c={ok ? "dimmed" : "orange.8"} fw={ok ? 400 : 600}>
+          {text}
+        </Text>
+      </Group>
+    </UnstyledButton>
+  );
+}
 
 export default function App() {
   const [page, setPage] = useState<Page>("inicio");
+  const [intent, setIntent] = useState<NavIntent>(undefined);
   const [info, setInfo] = useState<AppInfo | null>(null);
+  const [backup, setBackup] = useState<BackupStatus | null>(null);
 
   useEffect(() => {
     api.appInfo().then(setInfo).catch(() => setInfo(null));
   }, []);
+  // El estado de las copias se refresca al cambiar de pantalla (p. ej. tras hacer una).
+  useEffect(() => {
+    api.backupStatus().then(setBackup).catch(() => setBackup(null));
+  }, [page]);
+
+  const go = async (p: Page, i?: NavIntent) => {
+    if (!(await confirmDiscard())) return;
+    setIntent(i);
+    setPage(p);
+  };
 
   return (
-    <AppShell navbar={{ width: 250, breakpoint: 0 }} padding="lg">
+    <AppShell navbar={{ width: 270, breakpoint: 0 }} padding="lg">
       <AppShell.Navbar p="sm">
         <AppShell.Section>
           <Group gap="sm" px="xs" py="md">
@@ -96,70 +151,45 @@ export default function App() {
                 <NavLink
                   key={p.id}
                   label={p.label}
-                  leftSection={<p.icon size={18} stroke={1.6} />}
+                  leftSection={<p.icon size={20} stroke={1.6} />}
                   active={page === p.id}
-                  onClick={() => setPage(p.id)}
+                  onClick={() => go(p.id)}
                   variant="light"
                   style={{ borderRadius: "var(--mantine-radius-md)" }}
                 />
               ))}
             </div>
           ))}
-          <Text size="xs" c="dimmed" fw={600} tt="uppercase" px="sm" mt="lg" mb={4}>
-            Próximamente
-          </Text>
-          {COMING_SOON.map((p) => (
-            <NavLink
-              key={p.label}
-              label={p.label}
-              leftSection={<p.icon size={18} stroke={1.6} />}
-              disabled
-              rightSection={
-                <Badge size="xs" variant="light" color="gray">
-                  pronto
-                </Badge>
-              }
-              style={{ borderRadius: "var(--mantine-radius-md)" }}
-            />
-          ))}
         </AppShell.Section>
 
         <AppShell.Section>
-          <Tooltip
-            multiline
-            w={320}
-            label={
-              info
-                ? `Datos: ${info.dataDir}\nCopias diarias: ${info.backupDir}`
-                : "Sin información"
-            }
-            style={{ whiteSpace: "pre-line" }}
-          >
-            <Stack gap={2} px="sm" py="xs">
-              <Group gap={6}>
-                <IconDatabase size={14} color="var(--mantine-color-dimmed)" />
-                <Text size="xs" c="dimmed">
-                  Copia de seguridad diaria activa
-                </Text>
-              </Group>
-              <Text size="xs" c="dimmed">
-                Versión {info?.version ?? "—"}
-              </Text>
-            </Stack>
-          </Tooltip>
+          <Stack gap={0}>
+            <BackupFooter status={backup} onOpen={() => go("copias")} />
+            <Text size="xs" c="dimmed" px="sm" pb="xs">
+              Versión {info?.version ?? "—"}
+            </Text>
+          </Stack>
         </AppShell.Section>
       </AppShell.Navbar>
 
       <AppShell.Main>
-        {page === "inicio" && <DashboardPage onNavigate={setPage} />}
+        {info?.demo && (
+          <Alert color="grape" variant="light" mb="md" icon={<IconFlask size={18} />}>
+            Modo demostración: todos los datos son inventados y se guardan aparte de los reales.
+          </Alert>
+        )}
+        {page === "inicio" && <DashboardPage onNavigate={go} />}
         {page === "km" && <DailyKmPage />}
         {page === "combustible" && <FuelPage />}
-        {page === "gastos" && <ExpensesPage />}
+        {page === "gastos" && <ExpensesPage intent={intent} />}
         {page === "analisis" && <AnalyticsPage />}
-        {page === "vehiculos" && <VehiclesPage />}
-        {page === "trabajadores" && <EmployeesPage />}
+        {page === "vehiculos" && <VehiclesPage intent={intent} onNavigate={go} />}
+        {page === "trabajadores" && <EmployeesPage intent={intent} onNavigate={go} />}
         {page === "equipos" && <TeamsPage />}
         {page === "vacaciones" && <AbsencesPage />}
+        {page === "documentos" && <DocumentsPage intent={intent} />}
+        {page === "importar" && <ImportExportPage />}
+        {page === "copias" && <BackupsPage />}
       </AppShell.Main>
     </AppShell>
   );

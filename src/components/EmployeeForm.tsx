@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Alert, Button, Divider, Group, NumberInput, Select, SimpleGrid, Stack, Text, TextInput, Textarea } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
 import { useForm } from "@mantine/form";
+import dayjs from "dayjs";
 
 import { api, errorMessage, type ContractType, type Employee, type EmployeeInput, type Role } from "../api";
 import { fromCents, toCents } from "../lib/format";
@@ -22,6 +23,7 @@ interface FormValues {
   licenseExpiry: string | null;
   capExpiry: string | null;
   tachographCardExpiry: string | null;
+  costsFrom: string | null;
 }
 
 const dateProps = { valueFormat: "DD/MM/YYYY", placeholder: "dd/mm/aaaa", clearable: true } as const;
@@ -53,10 +55,12 @@ export default function EmployeeForm({
       licenseExpiry: employee?.licenseExpiry ?? null,
       capExpiry: employee?.capExpiry ?? null,
       tachographCardExpiry: employee?.tachographCardExpiry ?? null,
+      costsFrom: dayjs().startOf("month").format("YYYY-MM-DD"),
     },
     validate: { name: (v) => (v.trim() ? null : "Indica el nombre") },
   });
   const isDriver = form.values.role === "conductor";
+  const costChanged = employee != null && toCents(form.values.monthlyCost) !== employee.monthlyCostCents;
 
   async function submit(v: FormValues) {
     setSaving(true);
@@ -76,6 +80,7 @@ export default function EmployeeForm({
       licenseExpiry: v.licenseExpiry,
       capExpiry: v.capExpiry,
       tachographCardExpiry: v.tachographCardExpiry,
+      costsFrom: costChanged ? v.costsFrom : null,
     };
     try {
       if (employee) await api.updateEmployee(employee.id, input);
@@ -124,6 +129,22 @@ export default function EmployeeForm({
             {...form.getInputProps("vacationDaysPerYear")}
           />
         </SimpleGrid>
+
+        {costChanged && (
+          <Alert color="blue" variant="light" title="Has cambiado el coste mensual">
+            <Group align="flex-end" gap="md">
+              <Text size="sm" style={{ flex: 1 }}>
+                Los meses anteriores se quedan con el coste antiguo. ¿Desde qué día vale el nuevo?
+              </Text>
+              <DateInput
+                valueFormat="DD/MM/YYYY"
+                w={160}
+                aria-label="Fecha desde la que vale el nuevo coste"
+                {...form.getInputProps("costsFrom")}
+              />
+            </Group>
+          </Alert>
+        )}
 
         <Divider label="Carnets y tarjetas" labelPosition="left" mt="xs" />
         <SimpleGrid cols={2} style={{ alignItems: "end" }}>

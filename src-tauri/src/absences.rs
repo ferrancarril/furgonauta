@@ -3,28 +3,31 @@
 use chrono::NaiveDate;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::error::{AppError, AppResult};
 use crate::util::{clean, exists, fmt_date, parse_date, today, DATE_FMT};
 
 pub const KINDS: &[&str] = &["vacaciones", "baja", "permiso", "otro"];
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct AbsenceInput {
     pub employee_id: i64,
+    #[ts(type = "\"vacaciones\" | \"baja\" | \"permiso\" | \"otro\"")]
     pub kind: String,
     pub start_date: String,
     pub end_date: String,
     pub notes: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Absence {
     pub id: i64,
     pub employee_id: i64,
     pub employee_name: String,
+    #[ts(type = "\"vacaciones\" | \"baja\" | \"permiso\" | \"otro\"")]
     pub kind: String,
     pub start_date: String,
     pub end_date: String,
@@ -32,7 +35,7 @@ pub struct Absence {
     pub notes: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct VacationSummary {
     pub employee_id: i64,
@@ -139,11 +142,17 @@ pub fn update(conn: &Connection, id: i64, input: AbsenceInput) -> AppResult<Abse
     get(conn, id)
 }
 
-pub fn delete(conn: &Connection, id: i64) -> AppResult<()> {
-    if conn.execute("DELETE FROM absences WHERE id = ?1", [id])? == 0 {
-        return Err(AppError::NotFound);
-    }
-    Ok(())
+/// Manda la ausencia a la papelera. Devuelve el id para «Deshacer».
+pub fn delete(conn: &Connection, id: i64) -> AppResult<i64> {
+    let a = get(conn, id)?;
+    let summary = format!(
+        "{} de {} · del {} al {}",
+        a.kind,
+        a.employee_name,
+        fmt_date(&a.start_date),
+        fmt_date(&a.end_date)
+    );
+    crate::trash::delete(conn, "absences", id, &summary)
 }
 
 /// Días de ausencia de un tipo dentro del rango [from, to], recortando las que lo cruzan.

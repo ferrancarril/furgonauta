@@ -3,6 +3,7 @@
 use chrono::Duration;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::error::{AppError, AppResult};
 use crate::util::{clean, clean_date, exists, fmt_date, parse_date, today, DATE_FMT};
@@ -10,7 +11,7 @@ use crate::util::{clean, clean_date, exists, fmt_date, parse_date, today, DATE_F
 /// Fecha lejana para tratar los equipos vigentes (sin fecha de fin) en los solapes.
 const OPEN_END: &str = "9999-12-31";
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct TeamInput {
     pub vehicle_id: i64,
@@ -21,7 +22,7 @@ pub struct TeamInput {
     pub notes: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Team {
     pub id: i64,
@@ -158,7 +159,7 @@ pub fn create(conn: &Connection, input: TeamInput) -> AppResult<Team> {
     let start = parse_date(&t.start_date, "inicio")?;
     let day_before = (start - Duration::days(1)).format(DATE_FMT).to_string();
 
-    let tx = conn.unchecked_transaction()?;
+    let tx = crate::util::Atomic::begin(conn)?;
     tx.execute(
         "UPDATE teams SET end_date = ?1 WHERE end_date IS NULL AND start_date < ?2 \
          AND (vehicle_id = ?3 OR driver_id IN (?4, ?5) OR helper_id IN (?4, ?5))",
@@ -198,10 +199,27 @@ pub fn end(conn: &Connection, id: i64, end_date: &str) -> AppResult<Team> {
     get(conn, id)
 }
 
-pub fn delete(conn: &Connection, id: i64) -> AppResult<()> {
-    if conn.execute("DELETE FROM teams WHERE id = ?1", [id])? == 0 {
-        return Err(AppError::NotFound);
-    }
+/// Manda el equipo a la papelera. Devuelve el id para «Deshacer».
+pub fn delete(conn: &Connection, id: i64) -> AppResult<i64> {
+    let t = get(conn, id)?;
+    let summary = format!(
+        "Equipo de {} · {}{} · desde el {}",
+        t.plate,
+        t.driver_name,
+        t.helper_name.as_deref().map(|h| format!(" y {h}")).unwrap_or_default(),
+        fmt_date(&t.start_date)
+    );
+    crate::trash::delete(conn, "teams", id, &summary)
+}
+
+/// Termina los equipos vigentes de un vehículo o de una persona en una fecha
+/// (al retirar el vehículo o cuando la persona deja la empresa).
+pub fn end_open_for(conn: &Connection, vehicle_id: Option<i64>, employee_id: Option<i64>, date: &str) -> AppResult<()> {
+    conn.execute(
+        "UPDATE teams SET end_date = MAX(start_date, ?1) WHERE (end_date IS NULL OR end_date > ?1) \
+         AND (vehicle_id = ?2 OR driver_id = ?3 OR helper_id = ?3)",
+        params![date, vehicle_id.unwrap_or(-1), employee_id.unwrap_or(-1)],
+    )?;
     Ok(())
 }
 

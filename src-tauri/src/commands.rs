@@ -1,20 +1,27 @@
 //! Comandos que el frontend llama con `invoke`. Solo bloquean la conexión y delegan.
 
+use std::path::Path;
 use std::sync::MutexGuard;
 
 use rusqlite::Connection;
 use serde::Serialize;
+use ts_rs::TS;
 use tauri::State;
 
 use crate::dashboard::{self, Dashboard};
 use crate::absences::{self, Absence, AbsenceInput, VacationSummary};
 use crate::analytics::{self, Analytics};
 use crate::attachments::Photo;
+use crate::backup::{self, BackupStatus, ExportResult};
+use crate::documents::{self, Document, DocumentInput};
 use crate::employees::{self, Employee, EmployeeInput, EmployeeListItem, PayrollEntry, PayrollRow};
 use crate::error::{AppError, AppResult};
 use crate::expenses::{self, Expense, ExpenseInput};
+use crate::exports::{self, GestoriaPackage};
+use crate::imports::{self, ImportPreview, ImportResult};
 use crate::fuel::{self, CashBalance, CashMovementInput, FuelSummary, LedgerEntry, Ticket, TicketInput};
 use crate::teams::{self, Team, TeamInput};
+use crate::trash::{self, TrashItem};
 use crate::odometer::{self, DailyRow, Reading, ReadingEntry};
 use crate::util::today;
 use crate::vehicles::{self, Vehicle, VehicleInput, VehicleListItem};
@@ -27,12 +34,13 @@ fn db<'a>(state: &'a State<AppState>) -> AppResult<MutexGuard<'a, Connection>> {
         .map_err(|_| AppError::Internal("la base de datos está bloqueada".into()))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct AppInfo {
     version: String,
     data_dir: String,
     backup_dir: String,
+    demo: bool,
 }
 
 #[tauri::command]
@@ -41,20 +49,21 @@ pub fn app_info(state: State<AppState>) -> AppInfo {
         version: env!("CARGO_PKG_VERSION").to_string(),
         data_dir: state.data_dir.to_string_lossy().into_owned(),
         backup_dir: state.backup_dir.to_string_lossy().into_owned(),
+        demo: state.demo,
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_dashboard(state: State<AppState>) -> AppResult<Dashboard> {
     dashboard::build(&*db(&state)?, today())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_vehicles(state: State<AppState>, include_inactive: bool) -> AppResult<Vec<VehicleListItem>> {
     vehicles::list(&*db(&state)?, include_inactive)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_vehicle(
     state: State<AppState>,
     input: VehicleInput,
@@ -63,22 +72,27 @@ pub fn create_vehicle(
     vehicles::create(&*db(&state)?, input, current_km)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_vehicle(state: State<AppState>, id: i64, input: VehicleInput) -> AppResult<Vehicle> {
     vehicles::update(&*db(&state)?, id, input)
 }
 
-#[tauri::command]
-pub fn set_vehicle_active(state: State<AppState>, id: i64, active: bool) -> AppResult<Vehicle> {
-    vehicles::set_active(&*db(&state)?, id, active)
+#[tauri::command(async)]
+pub fn set_vehicle_active(
+    state: State<AppState>,
+    id: i64,
+    active: bool,
+    date: Option<String>,
+) -> AppResult<Vehicle> {
+    vehicles::set_active(&*db(&state)?, id, active, date)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn daily_readings(state: State<AppState>, date: String) -> AppResult<Vec<DailyRow>> {
     odometer::daily_sheet(&*db(&state)?, &date)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_daily_readings(
     state: State<AppState>,
     date: String,
@@ -87,61 +101,66 @@ pub fn save_daily_readings(
     odometer::save_daily(&*db(&state)?, &date, &entries)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vehicle_readings(state: State<AppState>, vehicle_id: i64) -> AppResult<Vec<Reading>> {
     odometer::history(&*db(&state)?, vehicle_id)
 }
 
-#[tauri::command]
-pub fn delete_reading(state: State<AppState>, id: i64) -> AppResult<()> {
+#[tauri::command(async)]
+pub fn delete_reading(state: State<AppState>, id: i64) -> AppResult<i64> {
     odometer::delete(&*db(&state)?, id)
 }
 
 // --- Trabajadores ---------------------------------------------------------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_employees(state: State<AppState>, include_inactive: bool) -> AppResult<Vec<EmployeeListItem>> {
     employees::list(&*db(&state)?, include_inactive)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_employee(state: State<AppState>, input: EmployeeInput) -> AppResult<Employee> {
     employees::create(&*db(&state)?, input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_employee(state: State<AppState>, id: i64, input: EmployeeInput) -> AppResult<Employee> {
     employees::update(&*db(&state)?, id, input)
 }
 
-#[tauri::command]
-pub fn set_employee_active(state: State<AppState>, id: i64, active: bool) -> AppResult<Employee> {
-    employees::set_active(&*db(&state)?, id, active)
+#[tauri::command(async)]
+pub fn set_employee_active(
+    state: State<AppState>,
+    id: i64,
+    active: bool,
+    date: Option<String>,
+) -> AppResult<Employee> {
+    employees::set_active(&*db(&state)?, id, active, date)
 }
 
 // --- Combustible ----------------------------------------------------------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_fuel_tickets(state: State<AppState>, from: String, to: String) -> AppResult<Vec<Ticket>> {
     fuel::list_tickets(&*db(&state)?, &from, &to)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_fuel_ticket(state: State<AppState>, input: TicketInput) -> AppResult<Ticket> {
     fuel::create_ticket(&*db(&state)?, input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_fuel_ticket(state: State<AppState>, id: i64, input: TicketInput) -> AppResult<Ticket> {
     fuel::update_ticket(&*db(&state)?, id, input)
 }
 
-#[tauri::command]
-pub fn delete_fuel_ticket(state: State<AppState>, id: i64) -> AppResult<()> {
-    fuel::delete_ticket(&*db(&state)?, &state.ticket_photos_dir, id)
+#[tauri::command(async)]
+pub fn delete_fuel_ticket(state: State<AppState>, id: i64) -> AppResult<i64> {
+    fuel::delete_ticket(&*db(&state)?, id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_ticket_photo(
     state: State<AppState>,
     id: i64,
@@ -151,64 +170,64 @@ pub fn set_ticket_photo(
     fuel::set_ticket_photo(&*db(&state)?, &state.ticket_photos_dir, id, &data_base64, &extension)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_ticket_photo(state: State<AppState>, id: i64) -> AppResult<Photo> {
     fuel::get_ticket_photo(&*db(&state)?, &state.ticket_photos_dir, id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_ticket_photo(state: State<AppState>, id: i64) -> AppResult<Ticket> {
     fuel::delete_ticket_photo(&*db(&state)?, &state.ticket_photos_dir, id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fuel_summary(state: State<AppState>, from: String, to: String) -> AppResult<FuelSummary> {
     fuel::summary(&*db(&state)?, &from, &to)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cash_balances(state: State<AppState>) -> AppResult<Vec<CashBalance>> {
     fuel::cash_balances(&*db(&state)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn employee_ledger(state: State<AppState>, employee_id: i64) -> AppResult<Vec<LedgerEntry>> {
     fuel::employee_ledger(&*db(&state)?, employee_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_cash_movement(state: State<AppState>, input: CashMovementInput) -> AppResult<i64> {
     fuel::create_cash_movement(&*db(&state)?, input)
 }
 
-#[tauri::command]
-pub fn delete_cash_movement(state: State<AppState>, id: i64) -> AppResult<()> {
+#[tauri::command(async)]
+pub fn delete_cash_movement(state: State<AppState>, id: i64) -> AppResult<i64> {
     fuel::delete_cash_movement(&*db(&state)?, id)
 }
 
 // --- Gastos ---------------------------------------------------------------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_expenses(state: State<AppState>, from: String, to: String) -> AppResult<Vec<Expense>> {
     expenses::list(&*db(&state)?, &from, &to)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_expense(state: State<AppState>, input: ExpenseInput) -> AppResult<Expense> {
     expenses::create(&*db(&state)?, input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_expense(state: State<AppState>, id: i64, input: ExpenseInput) -> AppResult<Expense> {
     expenses::update(&*db(&state)?, id, input)
 }
 
-#[tauri::command]
-pub fn delete_expense(state: State<AppState>, id: i64) -> AppResult<()> {
-    expenses::delete(&*db(&state)?, &state.expense_photos_dir, id)
+#[tauri::command(async)]
+pub fn delete_expense(state: State<AppState>, id: i64) -> AppResult<i64> {
+    expenses::delete(&*db(&state)?, id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_expense_photo(
     state: State<AppState>,
     id: i64,
@@ -218,90 +237,196 @@ pub fn set_expense_photo(
     expenses::set_photo(&*db(&state)?, &state.expense_photos_dir, id, &data_base64, &extension)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_expense_photo(state: State<AppState>, id: i64) -> AppResult<Photo> {
     expenses::get_photo(&*db(&state)?, &state.expense_photos_dir, id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_expense_photo(state: State<AppState>, id: i64) -> AppResult<Expense> {
     expenses::delete_photo(&*db(&state)?, &state.expense_photos_dir, id)
 }
 
 // --- Nóminas --------------------------------------------------------------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn payroll_sheet(state: State<AppState>, month: String) -> AppResult<Vec<PayrollRow>> {
     employees::payroll_sheet(&*db(&state)?, &month)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_payroll(state: State<AppState>, month: String, entries: Vec<PayrollEntry>) -> AppResult<()> {
     employees::save_payroll(&*db(&state)?, &month, &entries)
 }
 
 // --- Equipos --------------------------------------------------------------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_teams(state: State<AppState>, include_past: bool) -> AppResult<Vec<Team>> {
     teams::list(&*db(&state)?, include_past)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn team_of_vehicle(state: State<AppState>, vehicle_id: i64, date: String) -> AppResult<Option<Team>> {
     teams::of_vehicle_on(&*db(&state)?, vehicle_id, &date)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_team(state: State<AppState>, input: TeamInput) -> AppResult<Team> {
     teams::create(&*db(&state)?, input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_team(state: State<AppState>, id: i64, input: TeamInput) -> AppResult<Team> {
     teams::update(&*db(&state)?, id, input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn end_team(state: State<AppState>, id: i64, end_date: String) -> AppResult<Team> {
     teams::end(&*db(&state)?, id, &end_date)
 }
 
-#[tauri::command]
-pub fn delete_team(state: State<AppState>, id: i64) -> AppResult<()> {
+#[tauri::command(async)]
+pub fn delete_team(state: State<AppState>, id: i64) -> AppResult<i64> {
     teams::delete(&*db(&state)?, id)
 }
 
 // --- Vacaciones y bajas ---------------------------------------------------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_absences(state: State<AppState>, from: String, to: String) -> AppResult<Vec<Absence>> {
     absences::list(&*db(&state)?, &from, &to)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_absence(state: State<AppState>, input: AbsenceInput) -> AppResult<Absence> {
     absences::create(&*db(&state)?, input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_absence(state: State<AppState>, id: i64, input: AbsenceInput) -> AppResult<Absence> {
     absences::update(&*db(&state)?, id, input)
 }
 
-#[tauri::command]
-pub fn delete_absence(state: State<AppState>, id: i64) -> AppResult<()> {
+#[tauri::command(async)]
+pub fn delete_absence(state: State<AppState>, id: i64) -> AppResult<i64> {
     absences::delete(&*db(&state)?, id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vacation_summary(state: State<AppState>, year: i32) -> AppResult<Vec<VacationSummary>> {
     absences::vacation_summary(&*db(&state)?, year)
 }
 
+// --- Papelera -------------------------------------------------------------
+
+#[tauri::command(async)]
+pub fn list_trash(state: State<AppState>) -> AppResult<Vec<TrashItem>> {
+    trash::list(&*db(&state)?)
+}
+
+#[tauri::command(async)]
+pub fn restore_from_trash(state: State<AppState>, id: i64) -> AppResult<()> {
+    trash::restore(&*db(&state)?, id)
+}
+
+// --- Copias de seguridad --------------------------------------------------
+
+#[tauri::command(async)]
+pub fn backup_status(state: State<AppState>) -> AppResult<BackupStatus> {
+    backup::status(&*db(&state)?, &state.backup_dir)
+}
+
+/// Copia completa (.zip) en la ruta elegida por el usuario.
+#[tauri::command(async)]
+pub fn export_backup(state: State<AppState>, path: String) -> AppResult<ExportResult> {
+    backup::export_external(&*db(&state)?, &state.data_dir, Path::new(&path))
+}
+
+/// Restaura desde un archivo elegido por el usuario (.zip o .sqlite). Devuelve el nombre
+/// de la copia de seguridad que se hizo antes de restaurar.
+#[tauri::command(async)]
+pub fn restore_backup_file(state: State<AppState>, path: String) -> AppResult<String> {
+    backup::restore(&state.db, &state.data_dir, &state.backup_dir, Path::new(&path))
+}
+
+/// Restaura una copia de la carpeta de copias (diaria, previa a actualizar o a restaurar).
+#[tauri::command(async)]
+pub fn restore_local_copy(state: State<AppState>, file_name: String) -> AppResult<String> {
+    let path = backup::local_copy_path(&state.backup_dir, &file_name)?;
+    backup::restore(&state.db, &state.data_dir, &state.backup_dir, &path)
+}
+
+// --- Documentos -----------------------------------------------------------
+
+#[tauri::command(async)]
+pub fn list_documents(
+    state: State<AppState>,
+    owner_type: Option<String>,
+    owner_id: Option<i64>,
+) -> AppResult<Vec<Document>> {
+    documents::list(&*db(&state)?, owner_type.as_deref(), owner_id)
+}
+
+/// Registra un documento copiando el archivo elegido (`source_path`).
+#[tauri::command(async)]
+pub fn create_document(state: State<AppState>, input: DocumentInput, source_path: String) -> AppResult<Document> {
+    documents::create(&*db(&state)?, &state.documents_dir, input, Path::new(&source_path))
+}
+
+#[tauri::command(async)]
+pub fn update_document(state: State<AppState>, id: i64, input: DocumentInput) -> AppResult<Document> {
+    documents::update(&*db(&state)?, id, input)
+}
+
+#[tauri::command(async)]
+pub fn delete_document(state: State<AppState>, id: i64) -> AppResult<i64> {
+    documents::delete(&*db(&state)?, id)
+}
+
+/// Ruta completa del archivo, para abrirlo con el programa de Windows.
+#[tauri::command(async)]
+pub fn document_path(state: State<AppState>, id: i64) -> AppResult<String> {
+    Ok(documents::path(&*db(&state)?, &state.documents_dir, id)?.to_string_lossy().into_owned())
+}
+
+// --- Importar y exportar --------------------------------------------------
+
+/// Exporta a Excel (`kind`: km, combustible, gastos, nominas, vehiculos, trabajadores, analisis, todo).
+#[tauri::command(async)]
+pub fn export_excel(state: State<AppState>, kind: String, from: String, to: String, path: String) -> AppResult<()> {
+    exports::export_excel(&*db(&state)?, &kind, &from, &to, Path::new(&path))
+}
+
+#[tauri::command(async)]
+pub fn gestoria_package(state: State<AppState>, month: String, path: String) -> AppResult<GestoriaPackage> {
+    exports::gestoria_package(
+        &*db(&state)?,
+        &month,
+        &state.ticket_photos_dir,
+        &state.expense_photos_dir,
+        Path::new(&path),
+    )
+}
+
+#[tauri::command(async)]
+pub fn import_template(kind: String, path: String) -> AppResult<()> {
+    imports::write_template(&kind, Path::new(&path))
+}
+
+#[tauri::command(async)]
+pub fn import_preview(state: State<AppState>, kind: String, path: String) -> AppResult<ImportPreview> {
+    imports::preview(&*db(&state)?, &kind, Path::new(&path))
+}
+
+#[tauri::command(async)]
+pub fn import_commit(state: State<AppState>, kind: String, path: String) -> AppResult<ImportResult> {
+    imports::commit(&*db(&state)?, &kind, Path::new(&path))
+}
+
 // --- Análisis -------------------------------------------------------------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_analytics(state: State<AppState>, from_month: String, to_month: String) -> AppResult<Analytics> {
     analytics::build(&*db(&state)?, &from_month, &to_month)
 }

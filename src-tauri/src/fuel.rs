@@ -5,11 +5,12 @@ use std::path::Path;
 use chrono::NaiveDate;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::attachments::{self, Photo, FUEL_TICKET};
 use crate::error::{AppError, AppResult};
 use crate::odometer;
-use crate::util::{clean, exists, not_in_future, parse_date};
+use crate::util::{clean, exists, fmt_date, fmt_euros, not_in_future, parse_date};
 
 pub const PAYMENTS: &[&str] = &["efectivo", "tarjeta"];
 pub const CASH_KINDS: &[&str] = &["entrega", "devolucion"];
@@ -22,12 +23,13 @@ const MAX_CENTS_PER_LITER: i64 = 500;
 // Tickets
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct TicketInput {
     pub ticket_date: String,
     pub vehicle_id: i64,
     pub employee_id: Option<i64>,
+    #[ts(type = "\"efectivo\" | \"tarjeta\"")]
     pub payment: String,
     pub amount_cents: i64,
     pub liters_centis: Option<i64>,
@@ -37,7 +39,7 @@ pub struct TicketInput {
     pub notes: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Ticket {
     pub id: i64,
@@ -46,6 +48,7 @@ pub struct Ticket {
     pub plate: String,
     pub employee_id: Option<i64>,
     pub employee_name: Option<String>,
+    #[ts(type = "\"efectivo\" | \"tarjeta\"")]
     pub payment: String,
     pub amount_cents: i64,
     pub liters_centis: Option<i64>,
@@ -175,8 +178,11 @@ pub fn update_ticket(conn: &Connection, id: i64, input: TicketInput) -> AppResul
     get_ticket(conn, id)
 }
 
-pub fn delete_ticket(conn: &Connection, photos_dir: &Path, id: i64) -> AppResult<()> {
-    attachments::delete_record(conn, photos_dir, FUEL_TICKET, id)
+/// Manda el ticket a la papelera (la foto se conserva). Devuelve el id para «Deshacer».
+pub fn delete_ticket(conn: &Connection, id: i64) -> AppResult<i64> {
+    let t = get_ticket(conn, id)?;
+    let summary = format!("Ticket de {} · {} · {}", t.plate, fmt_date(&t.ticket_date), fmt_euros(t.amount_cents));
+    crate::trash::delete(conn, "fuel_tickets", id, &summary)
 }
 
 /// Guarda (o sustituye) la foto o PDF del ticket.
@@ -198,17 +204,18 @@ pub fn delete_ticket_photo(conn: &Connection, dir: &Path, id: i64) -> AppResult<
 // Efectivo
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CashMovementInput {
     pub employee_id: i64,
     pub movement_date: String,
+    #[ts(type = "\"entrega\" | \"devolucion\"")]
     pub kind: String,
     pub amount_cents: i64,
     pub notes: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CashBalance {
     pub employee_id: i64,
@@ -223,11 +230,12 @@ pub struct CashBalance {
     pub last_date: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct LedgerEntry {
     pub date: String,
     /// "entrega", "devolucion" o "ticket".
+    #[ts(type = "\"entrega\" | \"devolucion\" | \"ticket\"")]
     pub kind: &'static str,
     pub description: String,
     /// Efecto sobre el saldo: + entrega, − ticket, − devolución.
@@ -257,11 +265,20 @@ pub fn create_cash_movement(conn: &Connection, input: CashMovementInput) -> AppR
     Ok(conn.last_insert_rowid())
 }
 
-pub fn delete_cash_movement(conn: &Connection, id: i64) -> AppResult<()> {
-    if conn.execute("DELETE FROM cash_movements WHERE id = ?1", [id])? == 0 {
-        return Err(AppError::NotFound);
-    }
-    Ok(())
+/// Manda el movimiento de efectivo a la papelera. Devuelve el id para «Deshacer».
+pub fn delete_cash_movement(conn: &Connection, id: i64) -> AppResult<i64> {
+    let (kind, date, amount, name): (String, String, i64, String) = conn
+        .query_row(
+            "SELECT c.kind, c.movement_date, c.amount_cents, e.name FROM cash_movements c \
+             JOIN employees e ON e.id = c.employee_id WHERE c.id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?
+        .ok_or(AppError::NotFound)?;
+    let what = if kind == "entrega" { "Entrega de efectivo" } else { "Devolución de efectivo" };
+    let summary = format!("{what} · {name} · {} · {}", fmt_date(&date), fmt_euros(amount));
+    crate::trash::delete(conn, "cash_movements", id, &summary)
 }
 
 /// Saldo de efectivo de cada trabajador activo o con movimientos.
@@ -397,7 +414,7 @@ pub fn employee_ledger(conn: &Connection, employee_id: i64) -> AppResult<Vec<Led
 // Resumen
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct VehicleFuel {
     pub vehicle_id: i64,
@@ -410,7 +427,7 @@ pub struct VehicleFuel {
     pub cents_per_km: Option<f64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct FuelSummary {
     pub tickets: i64,
@@ -625,11 +642,14 @@ mod tests {
         assert_eq!(photo.mime, "image/jpeg");
         assert_eq!(B64.decode(photo.data_base64).unwrap(), b"jpeg-bytes");
 
-        // Sustituir deja un único archivo; borrar el ticket lo elimina.
+        // Sustituir deja un único archivo; borrar el ticket lo manda a la papelera y la foto
+        // se conserva para poder deshacerlo.
         set_ticket_photo(&f.conn, &dir, t.id, &B64.encode(b"png-bytes"), "png").unwrap();
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
-        delete_ticket(&f.conn, &dir, t.id).unwrap();
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+        let trash_id = delete_ticket(&f.conn, t.id).unwrap();
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        crate::trash::restore(&f.conn, trash_id).unwrap();
+        assert!(get_ticket(&f.conn, t.id).unwrap().has_photo);
         fs::remove_dir_all(&dir).unwrap();
     }
 }

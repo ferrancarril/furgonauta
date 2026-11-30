@@ -8,6 +8,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::error::{AppError, AppResult};
 
@@ -20,7 +21,7 @@ const TYPES: &[(&str, &str)] = &[
     ("pdf", "application/pdf"),
 ];
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Photo {
     pub mime: String,
@@ -103,16 +104,6 @@ pub fn get(conn: &Connection, dir: &Path, kind: Kind, id: i64) -> AppResult<Phot
 pub fn delete(conn: &Connection, dir: &Path, kind: Kind, id: i64) -> AppResult<()> {
     if let Some(name) = current(conn, kind, id)? {
         conn.execute(&format!("UPDATE {} SET photo_file = NULL WHERE id = ?1", kind.table), [id])?;
-        remove_file(dir, &name)?;
-    }
-    Ok(())
-}
-
-/// Borra el registro y su adjunto.
-pub fn delete_record(conn: &Connection, dir: &Path, kind: Kind, id: i64) -> AppResult<()> {
-    let photo = current(conn, kind, id)?;
-    conn.execute(&format!("DELETE FROM {} WHERE id = ?1", kind.table), [id])?;
-    if let Some(name) = photo {
         remove_file(dir, &name)?;
     }
     Ok(())

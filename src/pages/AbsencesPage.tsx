@@ -35,6 +35,7 @@ import {
 } from "../api";
 import MonthNav from "../components/MonthNav";
 import { fmtDate, monthRange } from "../lib/format";
+import { deleteWithUndo } from "../lib/undo";
 import { ABSENCE_COLOR, ABSENCE_LABEL, toOptions } from "../lib/labels";
 
 const KIND_LETTER: Record<AbsenceKind, string> = { vacaciones: "V", baja: "B", permiso: "P", otro: "O" };
@@ -51,12 +52,14 @@ function AbsenceForm({
   initial,
   employees,
   onSaved,
+  onDeleted,
   onCancel,
 }: {
   absence: Absence | null;
   initial?: { employeeId: number; date: string };
   employees: EmployeeListItem[];
   onSaved: () => void;
+  onDeleted: () => void;
   onCancel: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -98,13 +101,8 @@ function AbsenceForm({
   }
 
   async function remove() {
-    if (!absence || !window.confirm("¿Borrar esta ausencia?")) return;
-    try {
-      await api.deleteAbsence(absence.id);
-      onSaved();
-    } catch (e) {
-      setError(errorMessage(e));
-    }
+    if (!absence) return;
+    await deleteWithUndo(() => api.deleteAbsence(absence.id), "Ausencia", onDeleted);
   }
 
   return (
@@ -165,8 +163,9 @@ export default function AbsencesPage() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [e, a, s] = await Promise.all([api.listEmployees(false), api.listAbsences(from, to), api.vacationSummary(year)]);
-      setEmployees(e);
+      const [e, a, s] = await Promise.all([api.listEmployees(true), api.listAbsences(from, to), api.vacationSummary(year)]);
+      // También quien dejó la empresa durante este mes: sus ausencias siguen contando.
+      setEmployees(e.filter((x) => x.active || (x.deactivatedOn != null && x.deactivatedOn >= from)));
       setAbsences(a);
       setSummary(s);
     } catch (err) {
@@ -354,6 +353,10 @@ export default function AbsencesPage() {
             onCancel={() => setModal(null)}
             onSaved={() => {
               notifications.show({ color: "teal", message: "Guardado" });
+              setModal(null);
+              load();
+            }}
+            onDeleted={() => {
               setModal(null);
               load();
             }}

@@ -1,4 +1,14 @@
-import type { AbsenceKind, ContractType, ExpenseCategory, Role } from "../api";
+import type { AbsenceKind, ContractType, ExpenseCategory, FuelType, Role } from "../api";
+
+export const FUEL_LABEL: Record<FuelType, string> = {
+  diesel: "Diésel",
+  gasolina: "Gasolina",
+  electrico: "Eléctrico",
+  hibrido: "Híbrido",
+  glp: "GLP",
+  gnc: "Gas natural (GNC)",
+  otro: "Otro",
+};
 
 export const CATEGORY_LABEL: Record<ExpenseCategory, string> = {
   mantenimiento: "Mantenimiento",

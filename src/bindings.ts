@@ -1,0 +1,244 @@
+// Generado por src-tauri/src/bindings.rs (ts-rs) al pasar los tests. No editar a mano.
+
+export type AppInfo = { version: string, dataDir: string, backupDir: string, demo: boolean, };
+
+export type Dashboard = { today: string, activeVehicles: number, kmThisMonth: number, 
+/**
+ * Cuotas mensuales + seguros prorrateados de los vehículos activos.
+ */
+monthlyFixedCostCents: number, readingsToday: number, fuelThisMonthCents: number, expensesThisMonthCents: number, 
+/**
+ * Efectivo entregado a trabajadores aún sin justificar con tickets.
+ */
+cashPendingCents: number, cashPendingPeople: number, activeEmployees: number, 
+/**
+ * Nombres de quienes faltan hoy (vacaciones, baja…).
+ */
+absentToday: Array<string>, alerts: Array<Alert>, kmByVehicle: Array<VehicleKm>, };
+
+export type Alert = { 
+/**
+ * "danger" (vencido / excedido) o "warning" (próximo).
+ */
+severity: "danger" | "warning", 
+/**
+ * Matrícula o nombre del trabajador.
+ */
+subject: string, vehicleId: number | null, employeeId: number | null, message: string, dueDate: string | null, 
+/**
+ * Días hasta el vencimiento (negativo si ya pasó). Sirve para ordenar.
+ */
+days: number | null, };
+
+export type VehicleKm = { vehicleId: number, plate: string, km: number, };
+
+export type VehicleInput = { plate: string, brand: string | null, model: string | null, kind: "furgoneta" | "camion" | "otro", fuelType: "diesel" | "gasolina" | "electrico" | "hibrido" | "glp" | "gnc" | "otro", vin: string | null, mmaKg: number | null, purchaseDate: string | null, purchasePriceCents: number | null, ownership: "propio" | "renting" | "leasing", 
+/**
+ * Cuota de renting/leasing o letra de la financiación si es propio.
+ */
+monthlyCostCents: number | null, registrationDate: string | null, contractStart: string | null, contractEnd: string | null, contractKmPerYear: number | null, itvDue: string | null, insuranceCompany: string | null, insuranceDue: string | null, insuranceAnnualCents: number | null, tachographDue: string | null, notes: string | null, 
+/**
+ * Si cambian la cuota/letra o el seguro, desde qué fecha valen los importes nuevos
+ * (por defecto, hoy). Los meses anteriores conservan los importes antiguos.
+ */
+costsFrom?: string | null, };
+
+export type Vehicle = { id: number, plate: string, brand: string | null, model: string | null, kind: "furgoneta" | "camion" | "otro", fuelType: "diesel" | "gasolina" | "electrico" | "hibrido" | "glp" | "gnc" | "otro", vin: string | null, mmaKg: number | null, purchaseDate: string | null, purchasePriceCents: number | null, ownership: "propio" | "renting" | "leasing", monthlyCostCents: number | null, registrationDate: string | null, contractStart: string | null, contractEnd: string | null, contractKmPerYear: number | null, itvDue: string | null, insuranceCompany: string | null, insuranceDue: string | null, insuranceAnnualCents: number | null, tachographDue: string | null, notes: string | null, active: boolean, 
+/**
+ * Día en que salió de la flota (si está de baja).
+ */
+deactivatedOn: string | null, createdAt: string, updatedAt: string, };
+
+export type VehicleListItem = { lastKm: number | null, lastReadingDate: string | null, kmThisMonth: number, id: number, plate: string, brand: string | null, model: string | null, kind: "furgoneta" | "camion" | "otro", fuelType: "diesel" | "gasolina" | "electrico" | "hibrido" | "glp" | "gnc" | "otro", vin: string | null, mmaKg: number | null, purchaseDate: string | null, purchasePriceCents: number | null, ownership: "propio" | "renting" | "leasing", monthlyCostCents: number | null, registrationDate: string | null, contractStart: string | null, contractEnd: string | null, contractKmPerYear: number | null, itvDue: string | null, insuranceCompany: string | null, insuranceDue: string | null, insuranceAnnualCents: number | null, tachographDue: string | null, notes: string | null, active: boolean, 
+/**
+ * Día en que salió de la flota (si está de baja).
+ */
+deactivatedOn: string | null, createdAt: string, updatedAt: string, };
+
+export type DailyRow = { vehicleId: number, plate: string, brand: string | null, model: string | null, km: number | null, previousKm: number | null, previousDate: string | null, nextKm: number | null, nextDate: string | null, };
+
+export type ReadingEntry = { vehicleId: number, 
+/**
+ * None borra la lectura de ese día si existía.
+ */
+km: number | null, };
+
+export type Reading = { id: number, readingDate: string, km: number, 
+/**
+ * Km recorridos desde la lectura anterior.
+ */
+delta: number | null, };
+
+export type EmployeeInput = { name: string, dni: string | null, phone: string | null, notes: string | null, role: "conductor" | "ayudante" | "oficina" | "otro", contractType: ("indefinido" | "temporal" | "fijo_discontinuo" | "autonomo" | "otro") | null, hireDate: string | null, contractEnd: string | null, monthlyCostCents: number | null, vacationDaysPerYear: number, licenseTypes: string | null, licenseExpiry: string | null, capExpiry: string | null, tachographCardExpiry: string | null, 
+/**
+ * Si cambia el coste mensual, desde qué fecha vale (por defecto, hoy).
+ */
+costsFrom?: string | null, };
+
+export type Employee = { id: number, name: string, dni: string | null, phone: string | null, notes: string | null, role: "conductor" | "ayudante" | "oficina" | "otro", contractType: ("indefinido" | "temporal" | "fijo_discontinuo" | "autonomo" | "otro") | null, hireDate: string | null, contractEnd: string | null, monthlyCostCents: number | null, vacationDaysPerYear: number, licenseTypes: string | null, licenseExpiry: string | null, capExpiry: string | null, tachographCardExpiry: string | null, active: boolean, 
+/**
+ * Día en que dejó la empresa (si está archivado).
+ */
+deactivatedOn: string | null, createdAt: string, updatedAt: string, };
+
+export type EmployeeListItem = { 
+/**
+ * Efectivo entregado pendiente de justificar (negativo: la empresa le debe).
+ */
+cashBalanceCents: number, 
+/**
+ * Matrícula del equipo en el que está hoy.
+ */
+teamPlate: string | null, 
+/**
+ * Días de vacaciones que le quedan este año (contando las ya planificadas).
+ */
+vacationDaysLeft: number, 
+/**
+ * Ausencia de hoy ("vacaciones", "baja"…), si la hay.
+ */
+absentToday: ("vacaciones" | "baja" | "permiso" | "otro") | null, id: number, name: string, dni: string | null, phone: string | null, notes: string | null, role: "conductor" | "ayudante" | "oficina" | "otro", contractType: ("indefinido" | "temporal" | "fijo_discontinuo" | "autonomo" | "otro") | null, hireDate: string | null, contractEnd: string | null, monthlyCostCents: number | null, vacationDaysPerYear: number, licenseTypes: string | null, licenseExpiry: string | null, capExpiry: string | null, tachographCardExpiry: string | null, active: boolean, 
+/**
+ * Día en que dejó la empresa (si está archivado).
+ */
+deactivatedOn: string | null, createdAt: string, updatedAt: string, };
+
+export type PayrollRow = { employeeId: number, name: string, role: "conductor" | "ayudante" | "oficina" | "otro", 
+/**
+ * Coste mensual habitual de la ficha, para comparar o rellenar.
+ */
+estimateCents: number | null, 
+/**
+ * Coste apuntado para ese mes.
+ */
+costCents: number | null, };
+
+export type PayrollEntry = { employeeId: number, 
+/**
+ * None borra lo apuntado ese mes.
+ */
+costCents: number | null, };
+
+export type TicketInput = { ticketDate: string, vehicleId: number, employeeId: number | null, payment: "efectivo" | "tarjeta", amountCents: number, litersCentis: number | null, station: string | null, invoiceNumber: string | null, withInvoice: boolean, notes: string | null, };
+
+export type Ticket = { id: number, ticketDate: string, vehicleId: number, plate: string, employeeId: number | null, employeeName: string | null, payment: "efectivo" | "tarjeta", amountCents: number, litersCentis: number | null, station: string | null, invoiceNumber: string | null, withInvoice: boolean, hasPhoto: boolean, notes: string | null, createdAt: string, };
+
+export type Photo = { mime: string, dataBase64: string, };
+
+export type CashMovementInput = { employeeId: number, movementDate: string, kind: "entrega" | "devolucion", amountCents: number, notes: string | null, };
+
+export type CashBalance = { employeeId: number, name: string, active: boolean, givenCents: number, returnedCents: number, 
+/**
+ * Tickets pagados en efectivo por el trabajador.
+ */
+spentCents: number, 
+/**
+ * Pendiente de justificar o devolver. Negativo: la empresa le debe dinero.
+ */
+balanceCents: number, lastDate: string | null, };
+
+export type LedgerEntry = { date: string, 
+/**
+ * "entrega", "devolucion" o "ticket".
+ */
+kind: "entrega" | "devolucion" | "ticket", description: string, 
+/**
+ * Efecto sobre el saldo: + entrega, − ticket, − devolución.
+ */
+amountCents: number, 
+/**
+ * Saldo después de este apunte.
+ */
+balanceCents: number, movementId: number | null, ticketId: number | null, };
+
+export type VehicleFuel = { vehicleId: number, plate: string, tickets: number, amountCents: number, litersCentis: number, km: number, litersPer100km: number | null, centsPerKm: number | null, };
+
+export type FuelSummary = { tickets: number, totalCents: number, cashCents: number, cardCents: number, litersCentis: number, 
+/**
+ * Precio medio, solo con los tickets que llevan litros.
+ */
+avgCentsPerLiter: number | null, withoutInvoice: number, byVehicle: Array<VehicleFuel>, };
+
+export type ExpenseInput = { expenseDate: string, category: "mantenimiento" | "reparacion" | "neumaticos" | "itv" | "peajes" | "parking" | "multas" | "seguros" | "impuestos" | "lavado" | "telefonia" | "gestoria" | "material" | "otros", vehicleId: number | null, employeeId: number | null, amountCents: number, description: string | null, supplier: string | null, invoiceNumber: string | null, withInvoice: boolean, notes: string | null, };
+
+export type Expense = { id: number, expenseDate: string, category: "mantenimiento" | "reparacion" | "neumaticos" | "itv" | "peajes" | "parking" | "multas" | "seguros" | "impuestos" | "lavado" | "telefonia" | "gestoria" | "material" | "otros", vehicleId: number | null, plate: string | null, employeeId: number | null, employeeName: string | null, amountCents: number, description: string | null, supplier: string | null, invoiceNumber: string | null, withInvoice: boolean, hasPhoto: boolean, notes: string | null, createdAt: string, };
+
+export type TeamInput = { vehicleId: number, driverId: number, helperId: number | null, startDate: string, endDate: string | null, notes: string | null, };
+
+export type Team = { id: number, vehicleId: number, plate: string, driverId: number, driverName: string, helperId: number | null, helperName: string | null, startDate: string, endDate: string | null, notes: string | null, };
+
+export type AbsenceInput = { employeeId: number, kind: "vacaciones" | "baja" | "permiso" | "otro", startDate: string, endDate: string, notes: string | null, };
+
+export type Absence = { id: number, employeeId: number, employeeName: string, kind: "vacaciones" | "baja" | "permiso" | "otro", startDate: string, endDate: string, days: number, notes: string | null, };
+
+export type VacationSummary = { employeeId: number, name: string, allowance: number, 
+/**
+ * Días ya disfrutados este año (hasta hoy).
+ */
+used: number, 
+/**
+ * Días apuntados a partir de mañana.
+ */
+planned: number, left: number, };
+
+export type MonthStat = { month: string, km: number, fuelCents: number, litersCentis: number, avgFuelCentsPerLiter: number | null, expensesCents: number, 
+/**
+ * Cuotas de renting/leasing/préstamo y seguros prorrateados.
+ */
+vehicleFixedCents: number, staffCents: number, 
+/**
+ * Algún trabajador sin nómina apuntada: se ha usado su coste habitual.
+ */
+staffEstimated: boolean, totalCents: number, centsPerKm: number | null, };
+
+export type VehicleStat = { vehicleId: number, plate: string, km: number, fuelCents: number, litersCentis: number, expensesCents: number, fixedCents: number, totalCents: number, centsPerKm: number | null, litersPer100km: number | null, };
+
+export type CategoryStat = { category: "mantenimiento" | "reparacion" | "neumaticos" | "itv" | "peajes" | "parking" | "multas" | "seguros" | "impuestos" | "lavado" | "telefonia" | "gestoria" | "material" | "otros", amountCents: number, count: number, };
+
+export type EmployeeStat = { employeeId: number, name: string, role: "conductor" | "ayudante" | "oficina" | "otro", costCents: number, costEstimated: boolean, vacationDays: number, sickDays: number, finesCents: number, finesCount: number, };
+
+export type Analytics = { fromMonth: string, toMonth: string, months: Array<MonthStat>, vehicles: Array<VehicleStat>, categories: Array<CategoryStat>, employees: Array<EmployeeStat>, totalCents: number, km: number, 
+/**
+ * Gastos sin vehículo asignado (gestoría, teléfono…): no se reparten por vehículo.
+ */
+unassignedExpensesCents: number, };
+
+export type TrashItem = { id: number, tableName: string, summary: string, deletedAt: string, };
+
+export type BackupStatus = { dailyLast: string | null, dailyError: string | null, externalLast: string | null, externalPath: string | null, 
+/**
+ * Días desde la última copia en USB (None si nunca se ha hecho).
+ */
+daysSinceExternal: number | null, backupDir: string, localCopies: Array<LocalCopy>, };
+
+export type LocalCopy = { fileName: string, kind: "diaria" | "antes-de-actualizar" | "antes-de-restaurar", 
+/**
+ * Fecha (y hora si la hay) sacada del nombre del archivo.
+ */
+date: string, sizeBytes: number, };
+
+export type ExportResult = { path: string, sizeBytes: number, files: number, };
+
+export type GestoriaPackage = { path: string, expenses: number, tickets: number, invoicesAttached: number, 
+/**
+ * Gastos y tickets del mes sin factura: conviene pedirla para deducir el IVA.
+ */
+withoutInvoice: number, };
+
+export type ImportPreview = { recognizedColumns: Array<string>, ignoredColumns: Array<string>, missingColumns: Array<string>, rows: Array<PreviewRow>, ok: number, errors: number, };
+
+export type PreviewRow = { 
+/**
+ * Número de fila en el Excel (la cabecera es la 1).
+ */
+line: number, summary: string, error: string | null, };
+
+export type ImportResult = { imported: number, skipped: number, };
+
+export type Document = { id: number, ownerType: "vehiculo" | "trabajador" | "empresa", ownerId: number | null, 
+/**
+ * Matrícula, nombre del trabajador o «Empresa».
+ */
+ownerName: string, docType: string, title: string, originalName: string, expiresOn: string | null, notes: string | null, createdAt: string, };
+
+export type DocumentInput = { ownerType: "vehiculo" | "trabajador" | "empresa", ownerId: number | null, docType: string, title: string, expiresOn: string | null, notes: string | null, };

@@ -10,24 +10,31 @@ cada vehículo y si cada ruta sale rentable.
 
 | Módulo | Estado |
 |---|---|
-| Vehículos (alta, renting/leasing/propio, cuotas, seguro, ITV, tacógrafo) | ✅ |
+| Vehículos: renting/leasing/propio, combustible, bastidor, MMA, compra y financiación (letra y última cuota), seguro, ITV, tacógrafo | ✅ |
 | Kilometraje diario (validación, km/mes, ritmo frente a km contratados) | ✅ |
-| Panel de inicio con avisos de vencimientos | ✅ |
-| Copia de seguridad diaria automática | ✅ |
+| Panel de inicio con avisos pulsables (vencimientos, documentos, copias, nóminas sin apuntar, equipos incompletos) y bienvenida la primera vez | ✅ |
 | Combustible: tickets con foto/PDF, efectivo entregado a trabajadores, consumo por vehículo | ✅ |
 | Gastos generales con factura adjunta; las multas sugieren el conductor de ese día | ✅ |
 | Trabajadores: contrato, coste, carnets/CAP/tarjeta con avisos, nóminas mensuales | ✅ |
 | Equipos (vehículo + conductor + ayudante, con historial) | ✅ |
 | Vacaciones, bajas y permisos con calendario y saldo anual | ✅ |
 | Análisis: coste mensual por partida, por vehículo, por km, por categoría y por trabajador | ✅ |
-| Rutas, ingresos y rentabilidad | Pendiente |
+| Histórico de costes: subir una cuota o un sueldo, o dar de baja algo, no reescribe los meses pasados | ✅ |
+| Papelera: todo lo borrado se puede deshacer al momento o recuperar durante 90 días | ✅ |
+| Copias de seguridad: diaria automática, copia completa a USB (zip con adjuntos), restaurar y recordatorio | ✅ |
+| Exportar todo a Excel y paquete mensual para la gestoría | ✅ |
+| Importar desde Excel con plantillas y vista previa antes de guardar | ✅ |
+| Archivo de documentos (cualquier formato) por vehículo, trabajador o empresa, con aviso de caducidad | ✅ |
 | Rutas, ingresos y rentabilidad | Pendiente |
 
 ## Tecnología
 
 - [Tauri 2](https://tauri.app) (Rust) + React + TypeScript + [Mantine](https://mantine.dev)
-- SQLite (`rusqlite` con SQLite embebido): un solo archivo de datos local
-- Instalador NSIS por usuario (no necesita permisos de administrador)
+- SQLite (`rusqlite` con SQLite embebido, modo WAL): un solo archivo de datos local
+- Tipos de TypeScript generados desde Rust con [ts-rs](https://github.com/Aleph-Alpha/ts-rs) (`src/bindings.ts`)
+- Excel: `rust_xlsxwriter` para exportar y `calamine` para importar
+- Instalador NSIS por usuario (no necesita permisos de administrador). Solo se puede abrir una
+  ventana de la aplicación a la vez.
 
 ## Requisitos para desarrollar (Windows)
 
@@ -44,45 +51,83 @@ cada vehículo y si cada ruta sale rentable.
 
 ```powershell
 npm install          # dependencias del frontend
-npm run app          # abre la aplicación en modo desarrollo (recarga en caliente)
-npm run dev          # solo la interfaz en el navegador, con datos de demo en memoria
+npm run app          # abre la aplicación en modo desarrollo con los datos reales (recarga en caliente)
+npm run demo         # igual, pero con una base de datos de demostración aparte, rellena de ejemplos
 npm run typecheck    # comprobación de tipos del frontend
+npm run bindings     # regenera src/bindings.ts tras cambiar un tipo de Rust que use la interfaz
 npm run installer    # genera el instalador en src-tauri/target/release/bundle/nsis/
-cd src-tauri; cargo test   # tests del backend
+cd src-tauri; cargo test   # tests del backend (también regenera src/bindings.ts)
 ```
+
+`npm run dev` solo arranca Vite; lo usa `tauri dev` por debajo. La interfaz necesita el backend,
+así que en un navegador normal no funciona.
+
+### Opciones al arrancar
+
+- `--demo` o la variable de entorno `GESTION_DEMO=1`: usa la carpeta `demo\` dentro de la de datos
+  y, si está vacía, la rellena con vehículos, trabajadores, tickets y gastos inventados. Los datos
+  reales no se tocan. La aplicación muestra una franja que lo indica.
+- `GESTION_DATA_DIR=<carpeta>`: guarda los datos en otra carpeta (útil para pruebas).
 
 ## Dónde se guardan los datos
 
-- Base de datos: `%APPDATA%\es.gestiontransportes.app\datos.sqlite`
-- Copias diarias (se guardan las últimas 30): `%APPDATA%\es.gestiontransportes.app\copias\`
-- Fotos y PDF de tickets y facturas: `%APPDATA%\es.gestiontransportes.app\adjuntos\`
-  (las copias diarias solo incluyen la base de datos, no esta carpeta)
+Todo vive en `%APPDATA%\es.gestiontransportes.app\`:
 
-Para restaurar una copia: cerrar la aplicación y sustituir `datos.sqlite` por la copia elegida
-(renombrándola a `datos.sqlite`).
+| Ruta | Qué hay |
+|---|---|
+| `datos.sqlite` | La base de datos |
+| `copias\` | Copias diarias automáticas de la base de datos (se guardan las últimas 30) y las que se hacen antes de cada actualización (`antes-de-actualizar-v…`) |
+| `adjuntos\tickets\` | Fotos y PDF de los tickets de combustible |
+| `adjuntos\gastos\` | Fotos y PDF de las facturas de gastos |
+| `adjuntos\documentos\` | Archivo de documentos (pólizas, permisos, contratos…) |
+| `demo\` | Todo lo anterior, pero de la base de datos de demostración |
+
+Las copias diarias solo incluyen la base de datos. La copia completa (base de datos + adjuntos) se
+hace desde **Copias de seguridad → Hacer copia en USB o carpeta…**, que genera un `.zip`. Para recuperar, en esa
+misma pantalla: **Restaurar desde un archivo** (antes de sustituir nada se guarda una copia de lo
+actual).
+
+Las fotos se reducen al adjuntarlas (lado mayor de 1600 px, JPEG; los PDF se guardan tal cual) para que la carpeta no crezca
+sin control. Lo borrado pasa a la papelera y se elimina del todo, con sus archivos, a los 90 días.
+
+## Actualizar la base de datos
+
+Las migraciones están en `src-tauri/migrations/` y se aplican solas al abrir la app, según
+`PRAGMA user_version`. Antes de migrar se guarda una copia en `copias\`. Si la base de datos es de
+una versión más nueva que la aplicación, la app no la abre (para no estropearla).
 
 ## Estructura
 
 ```
 src/                  Interfaz (React)
-  api.ts              Tipos y llamadas al backend
-  mock.ts             Datos de demo para `npm run dev` en el navegador
+  api.ts              Llamadas al backend
+  bindings.ts         Tipos generados desde Rust (no editar a mano)
+  lib/                Formatos, etiquetas, deshacer, confirmaciones, cambios sin guardar, fotos
   pages/              Pantallas
   components/         Formularios y piezas reutilizables
 src-tauri/            Backend (Rust)
   migrations/         Esquema SQL, una migración por archivo (nunca editar una ya publicada)
   src/commands.rs     Comandos expuestos al frontend
-  src/vehicles.rs     Vehículos
+  src/db.rs           Apertura, WAL y migraciones
+  src/util.rs         Transacciones anidables, validaciones y formatos
+  src/vehicles.rs     Vehículos y su histórico de costes
   src/odometer.rs     Lecturas de kilometraje
-  src/employees.rs    Trabajadores y nóminas
+  src/employees.rs    Trabajadores, histórico de costes y nóminas
   src/teams.rs        Equipos
   src/absences.rs     Vacaciones, bajas y permisos
   src/fuel.rs         Combustible: tickets, efectivo y resumen
   src/expenses.rs     Gastos generales
   src/attachments.rs  Fotos y PDF adjuntos
+  src/documents.rs    Archivo de documentos
   src/analytics.rs    Análisis de costes
   src/dashboard.rs    Panel y avisos
-  src/backup.rs       Copias de seguridad
+  src/backup.rs       Copias de seguridad y restauración
+  src/exports.rs      Exportación a Excel y paquete para la gestoría
+  src/imports.rs      Plantillas e importación desde Excel
+  src/trash.rs        Papelera
+  src/settings.rs     Ajustes internos (fecha de la última copia en USB…)
+  src/seed.rs         Datos de demostración
+  src/bindings.rs     Generación de src/bindings.ts
 ```
 
 Importes en céntimos (enteros) y fechas en formato ISO `YYYY-MM-DD` en toda la base de datos.

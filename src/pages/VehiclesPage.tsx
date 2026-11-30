@@ -21,6 +21,7 @@ import {
   IconArchive,
   IconArchiveOff,
   IconDots,
+  IconFileDescription,
   IconHistory,
   IconPencil,
   IconPlus,
@@ -31,7 +32,10 @@ import dayjs from "dayjs";
 import { api, errorMessage, type Ownership, type VehicleListItem } from "../api";
 import VehicleForm from "../components/VehicleForm";
 import VehicleHistory from "../components/VehicleHistory";
+import ArchiveModal from "../components/ArchiveModal";
+import type { NavIntent, Page } from "../App";
 import { ageFrom, fmtDate, fmtEuros, fmtKm } from "../lib/format";
+import { FUEL_LABEL } from "../lib/labels";
 
 const OWNERSHIP: Record<Ownership, { label: string; color: string }> = {
   renting: { label: "Renting", color: "indigo" },
@@ -47,7 +51,7 @@ function nextDue(v: VehicleListItem): { label: string; date: string } | null {
     { label: "ITV", date: v.itvDue },
     { label: "Seguro", date: v.insuranceDue },
     { label: "Tacógrafo", date: v.tachographDue },
-    { label: "Fin contrato", date: v.contractEnd },
+    { label: v.ownership === "propio" ? "Última letra" : "Fin contrato", date: v.contractEnd },
   ].filter((c): c is { label: string; date: string } => !!c.date);
   candidates.sort((a, b) => a.date.localeCompare(b.date));
   return candidates[0] ?? null;
@@ -70,12 +74,19 @@ function DueCell({ v }: { v: VehicleListItem }) {
   );
 }
 
-export default function VehiclesPage() {
+export default function VehiclesPage({
+  intent,
+  onNavigate,
+}: {
+  intent?: NavIntent;
+  onNavigate: (p: Page, i?: NavIntent) => void;
+}) {
   const [items, setItems] = useState<VehicleListItem[] | null>(null);
   const [showInactive, setShowInactive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<VehicleListItem | "new" | null>(null);
   const [history, setHistory] = useState<VehicleListItem | null>(null);
+  const [retiring, setRetiring] = useState<VehicleListItem | null>(null);
 
   const load = useCallback(() => {
     api
@@ -86,15 +97,27 @@ export default function VehiclesPage() {
 
   useEffect(load, [load]);
 
+  // Desde un aviso de Inicio se abre directamente la ficha del vehículo (o un alta nueva).
+  const [intentDone, setIntentDone] = useState(false);
+  useEffect(() => {
+    if (intentDone || !items || !intent) return;
+    if (intent.action === "new") setEditing("new");
+    const target = intent.vehicleId != null ? items.find((v) => v.id === intent.vehicleId) : undefined;
+    if (target) setEditing(target);
+    setIntentDone(true);
+  }, [intent, items, intentDone]);
+
   async function toggleActive(v: VehicleListItem) {
-    const action = v.active ? "dar de baja" : "reactivar";
-    if (v.active && !window.confirm(`¿Dar de baja ${v.plate}? Se conserva todo su historial.`)) return;
+    if (v.active) {
+      setRetiring(v);
+      return;
+    }
     try {
-      await api.setVehicleActive(v.id, !v.active);
-      notifications.show({ color: "teal", message: `${v.plate}: ${v.active ? "dado de baja" : "reactivado"}` });
+      await api.setVehicleActive(v.id, true);
+      notifications.show({ color: "teal", message: `${v.plate} vuelve a la flota` });
       load();
     } catch (e) {
-      notifications.show({ color: "red", title: `No se pudo ${action}`, message: errorMessage(e) });
+      notifications.show({ color: "red", title: "No se pudo reactivar", message: errorMessage(e) });
     }
   }
 
@@ -107,7 +130,7 @@ export default function VehiclesPage() {
         </div>
         <Group>
           <Switch
-            label="Mostrar dados de baja"
+            label="Mostrar retirados"
             checked={showInactive}
             onChange={(e) => setShowInactive(e.currentTarget.checked)}
           />
@@ -140,7 +163,7 @@ export default function VehiclesPage() {
                   <Table.Th>Matrícula</Table.Th>
                   <Table.Th>Vehículo</Table.Th>
                   <Table.Th style={{ minWidth: 100 }}>Régimen</Table.Th>
-                  <Table.Th className="num">Cuota/mes</Table.Th>
+                  <Table.Th className="num">Cuota o letra/mes</Table.Th>
                   <Table.Th>Antigüedad</Table.Th>
                   <Table.Th className="num">Último km</Table.Th>
                   <Table.Th className="num">Km este mes</Table.Th>
@@ -150,27 +173,32 @@ export default function VehiclesPage() {
               </Table.Thead>
               <Table.Tbody>
                 {items.map((v) => (
-                  <Table.Tr key={v.id} style={{ opacity: v.active ? 1 : 0.55 }}>
+                  <Table.Tr key={v.id} className="clickable-row" onClick={() => setEditing(v)} style={{ opacity: v.active ? 1 : 0.55 }}>
                     <Table.Td>
                       <Text fw={600} ff="monospace">
                         {v.plate}
                       </Text>
                       {!v.active && (
                         <Badge size="xs" color="gray" variant="outline">
-                          De baja
+                          Retirado{v.deactivatedOn ? ` el ${fmtDate(v.deactivatedOn)}` : ""}
                         </Badge>
                       )}
                     </Table.Td>
                     <Table.Td>
                       <Text size="sm">{[v.brand, v.model].filter(Boolean).join(" ") || "—"}</Text>
                       <Text size="xs" c="dimmed">
-                        {KIND_LABEL[v.kind]}
+                        {KIND_LABEL[v.kind]} · {FUEL_LABEL[v.fuelType]}
                       </Text>
                     </Table.Td>
                     <Table.Td>
                       <Badge variant="light" color={OWNERSHIP[v.ownership].color} miw={84}>
                         {OWNERSHIP[v.ownership].label}
                       </Badge>
+                      {v.ownership === "propio" && v.monthlyCostCents != null && (
+                        <Text size="xs" c="dimmed" mt={2}>
+                          Financiado{v.contractEnd ? ` hasta ${fmtDate(v.contractEnd)}` : ""}
+                        </Text>
+                      )}
                     </Table.Td>
                     <Table.Td className="num">{fmtEuros(v.monthlyCostCents)}</Table.Td>
                     <Table.Td>
@@ -186,7 +214,8 @@ export default function VehiclesPage() {
                     <Table.Td>
                       <DueCell v={v} />
                     </Table.Td>
-                    <Table.Td>
+                    {/* El menú (y su desplegable, que React propaga aunque esté en un portal) no abre la ficha. */}
+                    <Table.Td onClick={(ev) => ev.stopPropagation()}>
                       <Menu position="bottom-end" withinPortal>
                         <Menu.Target>
                           <ActionIcon variant="subtle" color="gray" aria-label="Acciones">
@@ -200,13 +229,19 @@ export default function VehiclesPage() {
                           <Menu.Item leftSection={<IconHistory size={16} />} onClick={() => setHistory(v)}>
                             Historial de km
                           </Menu.Item>
+                          <Menu.Item
+                            leftSection={<IconFileDescription size={16} />}
+                            onClick={() => onNavigate("documentos", { vehicleId: v.id })}
+                          >
+                            Documentos
+                          </Menu.Item>
                           <Menu.Divider />
                           <Menu.Item
                             color={v.active ? "red" : undefined}
                             leftSection={v.active ? <IconArchive size={16} /> : <IconArchiveOff size={16} />}
                             onClick={() => toggleActive(v)}
                           >
-                            {v.active ? "Dar de baja" : "Reactivar"}
+                            {v.active ? "Retirar de la flota" : "Volver a la flota"}
                           </Menu.Item>
                         </Menu.Dropdown>
                       </Menu>
@@ -240,6 +275,21 @@ export default function VehiclesPage() {
           />
         )}
       </Modal>
+
+      <ArchiveModal
+        opened={retiring !== null}
+        title={`Retirar ${retiring?.plate ?? ""} de la flota`}
+        explanation="Deja de aparecer en el día a día y deja de contar su coste desde esa fecha. Su historial de km, combustible y gastos se conserva, y su equipo se cierra."
+        dateLabel="Último día en la flota"
+        confirmLabel="Retirar de la flota"
+        onClose={() => setRetiring(null)}
+        onConfirm={async (date) => {
+          if (!retiring) return;
+          await api.setVehicleActive(retiring.id, false, date);
+          notifications.show({ color: "teal", message: `${retiring.plate} retirado de la flota` });
+          load();
+        }}
+      />
 
       <Drawer
         opened={history !== null}

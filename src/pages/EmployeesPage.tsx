@@ -17,10 +17,12 @@ import {
   Title,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { IconArchive, IconArchiveOff, IconDots, IconFileEuro, IconPencil, IconPlus, IconUsers } from "@tabler/icons-react";
+import { IconArchive, IconArchiveOff, IconDots, IconFileDescription, IconFileEuro, IconPencil, IconPlus, IconUsers } from "@tabler/icons-react";
 import dayjs from "dayjs";
 
 import { api, errorMessage, type EmployeeListItem } from "../api";
+import type { NavIntent, Page } from "../App";
+import ArchiveModal from "../components/ArchiveModal";
 import EmployeeForm from "../components/EmployeeForm";
 import PayrollSheet from "../components/PayrollSheet";
 import { fmtDate, fmtEuros } from "../lib/format";
@@ -54,11 +56,12 @@ function DocCell({ e }: { e: EmployeeListItem }) {
   );
 }
 
-function Staff() {
+function Staff({ intent, onNavigate }: { intent?: NavIntent; onNavigate: (p: Page, i?: NavIntent) => void }) {
   const [items, setItems] = useState<EmployeeListItem[] | null>(null);
   const [showInactive, setShowInactive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<EmployeeListItem | "new" | null>(null);
+  const [archiving, setArchiving] = useState<EmployeeListItem | null>(null);
 
   const load = useCallback(() => {
     api.listEmployees(showInactive).then(setItems).catch((e) => setError(errorMessage(e)));
@@ -66,11 +69,24 @@ function Staff() {
 
   useEffect(load, [load]);
 
+  // Desde un aviso de Inicio se abre directamente la ficha del trabajador (o un alta nueva).
+  const [intentDone, setIntentDone] = useState(false);
+  useEffect(() => {
+    if (intentDone || !items || !intent) return;
+    if (intent.action === "new") setEditing("new");
+    const target = intent.employeeId != null ? items.find((e) => e.id === intent.employeeId) : undefined;
+    if (target) setEditing(target);
+    setIntentDone(true);
+  }, [intent, items, intentDone]);
+
   async function toggleActive(e: EmployeeListItem) {
-    if (e.active && !window.confirm(`¿Dar de baja a ${e.name}? Se conserva todo su historial.`)) return;
+    if (e.active) {
+      setArchiving(e);
+      return;
+    }
     try {
-      await api.setEmployeeActive(e.id, !e.active);
-      notifications.show({ color: "teal", message: `${e.name}: ${e.active ? "dado de baja" : "reactivado"}` });
+      await api.setEmployeeActive(e.id, true);
+      notifications.show({ color: "teal", message: `${e.name} vuelve a la plantilla` });
       load();
     } catch (err) {
       notifications.show({ color: "red", message: errorMessage(err) });
@@ -86,7 +102,7 @@ function Staff() {
           {items ? `${items.filter((e) => e.active).length} trabajadores activos · coste habitual ${fmtEuros(monthlyTotal)}/mes` : " "}
         </Text>
         <Group>
-          <Switch label="Mostrar dados de baja" checked={showInactive} onChange={(e) => setShowInactive(e.currentTarget.checked)} />
+          <Switch label="Mostrar archivados" checked={showInactive} onChange={(e) => setShowInactive(e.currentTarget.checked)} />
           <Button leftSection={<IconPlus size={18} />} onClick={() => setEditing("new")}>
             Añadir trabajador
           </Button>
@@ -125,7 +141,7 @@ function Staff() {
               </Table.Thead>
               <Table.Tbody>
                 {items.map((e) => (
-                  <Table.Tr key={e.id} style={{ opacity: e.active ? 1 : 0.55 }}>
+                  <Table.Tr key={e.id} className="clickable-row" onClick={() => setEditing(e)} style={{ opacity: e.active ? 1 : 0.55 }}>
                     <Table.Td>
                       <Text fw={600} size="sm" style={{ whiteSpace: "nowrap" }}>
                         {e.name}
@@ -133,7 +149,7 @@ function Staff() {
                       <Text size="xs" c="dimmed">
                         {ROLE_LABEL[e.role]}
                         {e.licenseTypes ? ` · ${e.licenseTypes}` : ""}
-                        {!e.active && " · de baja"}
+                        {!e.active && ` · archivado${e.deactivatedOn ? ` (dejó la empresa el ${fmtDate(e.deactivatedOn)})` : ""}`}
                       </Text>
                     </Table.Td>
                     <Table.Td>
@@ -172,7 +188,7 @@ function Staff() {
                         {e.cashBalanceCents < 0 ? `Se le deben ${fmtEuros(-e.cashBalanceCents)}` : fmtEuros(e.cashBalanceCents)}
                       </Text>
                     </Table.Td>
-                    <Table.Td>
+                    <Table.Td onClick={(ev) => ev.stopPropagation()}>
                       <Menu position="bottom-end" withinPortal>
                         <Menu.Target>
                           <ActionIcon variant="subtle" color="gray" aria-label="Acciones">
@@ -183,13 +199,19 @@ function Staff() {
                           <Menu.Item leftSection={<IconPencil size={16} />} onClick={() => setEditing(e)}>
                             Editar ficha
                           </Menu.Item>
+                          <Menu.Item
+                            leftSection={<IconFileDescription size={16} />}
+                            onClick={() => onNavigate("documentos", { employeeId: e.id })}
+                          >
+                            Documentos
+                          </Menu.Item>
                           <Menu.Divider />
                           <Menu.Item
                             color={e.active ? "red" : undefined}
                             leftSection={e.active ? <IconArchive size={16} /> : <IconArchiveOff size={16} />}
                             onClick={() => toggleActive(e)}
                           >
-                            {e.active ? "Dar de baja" : "Reactivar"}
+                            {e.active ? "Ya no trabaja aquí (archivar)" : "Volver a la plantilla"}
                           </Menu.Item>
                         </Menu.Dropdown>
                       </Menu>
@@ -201,6 +223,21 @@ function Staff() {
           </Table.ScrollContainer>
         )}
       </Card>
+
+      <ArchiveModal
+        opened={archiving !== null}
+        title={`${archiving?.name ?? ""} ya no trabaja aquí`}
+        explanation="Se archiva: deja de salir en el día a día y su coste deja de contar desde esa fecha. Se conservan sus nóminas, ausencias y movimientos, y se cierra su equipo."
+        dateLabel="Último día en la empresa"
+        confirmLabel="Archivar"
+        onClose={() => setArchiving(null)}
+        onConfirm={async (date) => {
+          if (!archiving) return;
+          await api.setEmployeeActive(archiving.id, false, date);
+          notifications.show({ color: "teal", message: `${archiving.name} archivado` });
+          load();
+        }}
+      />
 
       <Modal
         opened={editing !== null}
@@ -224,14 +261,20 @@ function Staff() {
   );
 }
 
-export default function EmployeesPage() {
+export default function EmployeesPage({
+  intent,
+  onNavigate,
+}: {
+  intent?: NavIntent;
+  onNavigate: (p: Page, i?: NavIntent) => void;
+}) {
   return (
     <Stack gap="lg">
       <div>
         <Title order={2}>Trabajadores</Title>
         <Text c="dimmed">Plantilla, contratos, documentos y coste de las nóminas.</Text>
       </div>
-      <Tabs defaultValue="plantilla" keepMounted={false}>
+      <Tabs defaultValue={intent?.tab ?? "plantilla"} keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="plantilla" leftSection={<IconUsers size={16} />}>
             Plantilla
@@ -241,7 +284,7 @@ export default function EmployeesPage() {
           </Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="plantilla" pt="md">
-          <Staff />
+          <Staff intent={intent} onNavigate={onNavigate} />
         </Tabs.Panel>
         <Tabs.Panel value="nominas" pt="md">
           <PayrollSheet />

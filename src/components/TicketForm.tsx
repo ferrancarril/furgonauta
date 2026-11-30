@@ -20,7 +20,7 @@ import { useForm } from "@mantine/form";
 import { IconPaperclip } from "@tabler/icons-react";
 
 import { api, errorMessage, type Payment, type Ticket, type TicketInput } from "../api";
-import { fileExtension, PHOTO_ACCEPT, readFileBase64 } from "../lib/files";
+import { PHOTO_ACCEPT, preparePhoto } from "../lib/files";
 import { fmtPricePerLiter, todayIso } from "../lib/format";
 
 export interface Option {
@@ -66,6 +66,7 @@ export default function TicketForm({
   onCancel: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [photo, setPhoto] = useState<File | null>(null);
   // Si el ticket se guarda pero falla la foto, reintentar no debe crear un duplicado.
@@ -106,6 +107,7 @@ export default function TicketForm({
   async function save(values: FormValues, again: boolean) {
     setSaving(true);
     setError(null);
+    setPhotoError(null);
     const input: TicketInput = {
       ticketDate: values.ticketDate!,
       vehicleId: Number(values.vehicleId),
@@ -123,7 +125,13 @@ export default function TicketForm({
         savedId != null ? await api.updateFuelTicket(savedId, input) : await api.createFuelTicket(input);
       setSavedId(saved.id);
       if (photo) {
-        await api.setTicketPhoto(saved.id, await readFileBase64(photo), fileExtension(photo.name));
+        try {
+          const p = await preparePhoto(photo);
+          await api.setTicketPhoto(saved.id, p.base64, p.ext);
+        } catch (e) {
+          setPhotoError(`El ticket sí se ha guardado, pero la foto no: ${errorMessage(e)}. Prueba a adjuntarla otra vez.`);
+          return;
+        }
       }
       onSaved(again ? { ticketDate: input.ticketDate, payment: input.payment, employeeId: input.employeeId } : null);
     } catch (e) {
@@ -241,6 +249,11 @@ export default function TicketForm({
 
         <Textarea label="Notas" autosize minRows={1} {...form.getInputProps("notes")} />
 
+        {photoError && (
+          <Alert color="orange" title="Falta la foto">
+            {photoError}
+          </Alert>
+        )}
         {error && (
           <Alert color="red" title="No se ha guardado">
             {error}

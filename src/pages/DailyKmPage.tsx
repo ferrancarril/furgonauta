@@ -19,6 +19,7 @@ import { IconAlertTriangle, IconChevronLeft, IconChevronRight, IconDeviceFloppy 
 import dayjs from "dayjs";
 
 import { api, errorMessage, type DailyRow } from "../api";
+import { confirmDiscard, useDirty } from "../lib/dirty";
 import { fmtDate, fmtKm, todayIso } from "../lib/format";
 
 /** A partir de aquí se avisa de un salto raro (posible error al teclear). */
@@ -55,8 +56,16 @@ export default function DailyKmPage() {
     [rows, values],
   );
 
+  useDirty("km", changed.length > 0);
+
   const isToday = date === todayIso();
-  const shift = (days: number) => setDate(dayjs(date).add(days, "day").format("YYYY-MM-DD"));
+  // Cambiar de día con km sin guardar pide confirmación para no perderlos.
+  const changeDate = async (d: string) => {
+    if (d === date) return;
+    if (!(await confirmDiscard("Hay km apuntados en este día que todavía no se han guardado."))) return;
+    setDate(d);
+  };
+  const shift = (days: number) => changeDate(dayjs(date).add(days, "day").format("YYYY-MM-DD"));
 
   async function save() {
     if (changed.length === 0) return;
@@ -96,7 +105,7 @@ export default function DailyKmPage() {
           </ActionIcon>
           <DateInput
             value={date}
-            onChange={(v) => v && setDate(v)}
+            onChange={(v) => v && changeDate(v)}
             valueFormat="dddd DD/MM/YYYY"
             maxDate={todayIso()}
             w={210}
@@ -111,7 +120,7 @@ export default function DailyKmPage() {
             <IconChevronRight size={18} />
           </ActionIcon>
           {!isToday && (
-            <Button variant="subtle" onClick={() => setDate(todayIso())}>
+            <Button variant="subtle" onClick={() => changeDate(todayIso())}>
               Hoy
             </Button>
           )}

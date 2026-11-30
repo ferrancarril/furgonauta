@@ -5,6 +5,7 @@ import { IconCopy, IconDeviceFloppy } from "@tabler/icons-react";
 import dayjs from "dayjs";
 
 import { api, errorMessage, type PayrollRow } from "../api";
+import { confirmDiscard, useDirty } from "../lib/dirty";
 import { fmtEuros } from "../lib/format";
 import { ROLE_LABEL } from "../lib/labels";
 import MonthNav from "./MonthNav";
@@ -37,6 +38,13 @@ export default function PayrollSheet() {
 
   const original = (r: PayrollRow): Value => (r.costCents == null ? "" : r.costCents / 100);
   const changed = useMemo(() => (rows ?? []).filter((r) => (values[r.employeeId] ?? "") !== original(r)), [rows, values]);
+  useDirty("nominas", changed.length > 0);
+  const changeMonth = async (m: string) => {
+    if (m === month) return;
+    if (!(await confirmDiscard("Hay nóminas apuntadas en este mes que todavía no se han guardado."))) return;
+    setMonth(m);
+  };
+
   const total = (rows ?? []).reduce((s, r) => {
     const v = values[r.employeeId];
     return s + (v === "" || v == null ? 0 : Math.round(v * 100));
@@ -79,7 +87,7 @@ export default function PayrollSheet() {
           Copia aquí el coste empresa de cada nómina del resumen mensual de la gestoría (incluye pagas extra y
           horas). Si un mes no se rellena, los análisis usan el coste habitual de la ficha.
         </Text>
-        <MonthNav month={month} onChange={setMonth} />
+        <MonthNav month={month} onChange={changeMonth} />
       </Group>
 
       {error && <Alert color="red">{error}</Alert>}

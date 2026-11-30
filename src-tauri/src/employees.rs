@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use chrono::{Datelike, NaiveDate};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::absences;
 use crate::error::{AppError, AppResult};
@@ -13,14 +14,16 @@ use crate::util::{clean, clean_date, today, DATE_FMT};
 pub const ROLES: &[&str] = &["conductor", "ayudante", "oficina", "otro"];
 pub const CONTRACT_TYPES: &[&str] = &["indefinido", "temporal", "fijo_discontinuo", "autonomo", "otro"];
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct EmployeeInput {
     pub name: String,
     pub dni: Option<String>,
     pub phone: Option<String>,
     pub notes: Option<String>,
+    #[ts(type = "\"conductor\" | \"ayudante\" | \"oficina\" | \"otro\"")]
     pub role: String,
+    #[ts(type = "(\"indefinido\" | \"temporal\" | \"fijo_discontinuo\" | \"autonomo\" | \"otro\") | null")]
     pub contract_type: Option<String>,
     pub hire_date: Option<String>,
     pub contract_end: Option<String>,
@@ -30,9 +33,13 @@ pub struct EmployeeInput {
     pub license_expiry: Option<String>,
     pub cap_expiry: Option<String>,
     pub tachograph_card_expiry: Option<String>,
+    /// Si cambia el coste mensual, desde qué fecha vale (por defecto, hoy).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub costs_from: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Employee {
     pub id: i64,
@@ -40,7 +47,9 @@ pub struct Employee {
     pub dni: Option<String>,
     pub phone: Option<String>,
     pub notes: Option<String>,
+    #[ts(type = "\"conductor\" | \"ayudante\" | \"oficina\" | \"otro\"")]
     pub role: String,
+    #[ts(type = "(\"indefinido\" | \"temporal\" | \"fijo_discontinuo\" | \"autonomo\" | \"otro\") | null")]
     pub contract_type: Option<String>,
     pub hire_date: Option<String>,
     pub contract_end: Option<String>,
@@ -51,11 +60,50 @@ pub struct Employee {
     pub cap_expiry: Option<String>,
     pub tachograph_card_expiry: Option<String>,
     pub active: bool,
+    /// Día en que dejó la empresa (si está archivado).
+    pub deactivated_on: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+impl Employee {
+    /// ¿Trabajaba en la empresa en algún día entre `start` y `end` (fechas ISO)?
+    pub fn employed_between(&self, start: &str, end: &str) -> bool {
+        self.hire_date.as_deref().is_none_or(|h| h <= end)
+            && self.contract_end.as_deref().is_none_or(|c| c >= start)
+            && self.deactivated_on.as_deref().is_none_or(|d| d >= start)
+    }
+}
+
+/// Coste mensual habitual vigente en una fecha según el histórico.
+pub fn cost_at(history: &[(String, Option<i64>)], date: &str) -> Option<i64> {
+    history
+        .iter()
+        .rev()
+        .find(|(from, _)| from.as_str() <= date)
+        .or(history.first())
+        .and_then(|(_, c)| *c)
+}
+
+/// Tramos de coste de un trabajador: (desde, coste mensual), ordenados por fecha.
+pub type CostHistory = Vec<(String, Option<i64>)>;
+
+/// Histórico de costes de todos los trabajadores: id -> [(desde, coste)] ordenado.
+pub fn cost_histories(conn: &Connection) -> AppResult<HashMap<i64, CostHistory>> {
+    let mut stmt = conn.prepare(
+        "SELECT employee_id, valid_from, monthly_cost_cents FROM employee_cost_history ORDER BY employee_id, valid_from",
+    )?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut map: HashMap<i64, CostHistory> = HashMap::new();
+    for (id, from, cost) in rows {
+        map.entry(id).or_default().push((from, cost));
+    }
+    Ok(map)
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct EmployeeListItem {
     #[serde(flatten)]
@@ -67,12 +115,13 @@ pub struct EmployeeListItem {
     /// Días de vacaciones que le quedan este año (contando las ya planificadas).
     pub vacation_days_left: i64,
     /// Ausencia de hoy ("vacaciones", "baja"…), si la hay.
+    #[ts(type = "(\"vacaciones\" | \"baja\" | \"permiso\" | \"otro\") | null")]
     pub absent_today: Option<String>,
 }
 
 const COLUMNS: &str = "id, name, dni, phone, notes, role, contract_type, hire_date, contract_end, \
     monthly_cost_cents, vacation_days_per_year, license_types, license_expiry, cap_expiry, \
-    tachograph_card_expiry, active, created_at, updated_at";
+    tachograph_card_expiry, active, created_at, updated_at, deactivated_on";
 
 fn from_row(r: &Row) -> rusqlite::Result<Employee> {
     Ok(Employee {
@@ -92,6 +141,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Employee> {
         cap_expiry: r.get(13)?,
         tachograph_card_expiry: r.get(14)?,
         active: r.get(15)?,
+        deactivated_on: r.get(18)?,
         created_at: r.get(16)?,
         updated_at: r.get(17)?,
     })
@@ -141,6 +191,7 @@ fn validate(input: EmployeeInput) -> AppResult<EmployeeInput> {
         license_expiry: clean_date(input.license_expiry, "caducidad del carnet")?,
         cap_expiry: clean_date(input.cap_expiry, "caducidad del CAP")?,
         tachograph_card_expiry: clean_date(input.tachograph_card_expiry, "caducidad de la tarjeta de tacógrafo")?,
+        costs_from: clean_date(input.costs_from, "fecha del nuevo coste")?,
     })
 }
 
@@ -201,7 +252,8 @@ pub fn list(conn: &Connection, include_inactive: bool) -> AppResult<Vec<Employee
 
 pub fn create(conn: &Connection, input: EmployeeInput) -> AppResult<Employee> {
     let e = validate(input)?;
-    conn.execute(
+    let tx = crate::util::Atomic::begin(conn)?;
+    tx.execute(
         "INSERT INTO employees (name, dni, phone, notes, role, contract_type, hire_date, \
          contract_end, monthly_cost_cents, vacation_days_per_year, license_types, license_expiry, \
          cap_expiry, tachograph_card_expiry) \
@@ -212,12 +264,32 @@ pub fn create(conn: &Connection, input: EmployeeInput) -> AppResult<Employee> {
             e.cap_expiry, e.tachograph_card_expiry
         ],
     )?;
-    get(conn, conn.last_insert_rowid())
+    let id = tx.last_insert_rowid();
+    tx.execute(
+        "INSERT INTO employee_cost_history (employee_id, valid_from, monthly_cost_cents) VALUES (?1, '0001-01-01', ?2)",
+        params![id, e.monthly_cost_cents],
+    )?;
+    tx.commit()?;
+    get(conn, id)
 }
 
 pub fn update(conn: &Connection, id: i64, input: EmployeeInput) -> AppResult<Employee> {
     let e = validate(input)?;
-    let changed = conn.execute(
+    let old = get(conn, id)?;
+    let tx = crate::util::Atomic::begin(conn)?;
+    if old.monthly_cost_cents != e.monthly_cost_cents {
+        let from = e.costs_from.clone().unwrap_or_else(|| today().format(DATE_FMT).to_string());
+        tx.execute(
+            "INSERT INTO employee_cost_history (employee_id, valid_from, monthly_cost_cents) VALUES (?1, ?2, ?3) \
+             ON CONFLICT (employee_id, valid_from) DO UPDATE SET monthly_cost_cents = excluded.monthly_cost_cents",
+            params![id, from, e.monthly_cost_cents],
+        )?;
+        tx.execute(
+            "DELETE FROM employee_cost_history WHERE employee_id = ?1 AND valid_from > ?2",
+            params![id, from],
+        )?;
+    }
+    let changed = tx.execute(
         "UPDATE employees SET name = ?1, dni = ?2, phone = ?3, notes = ?4, role = ?5, \
          contract_type = ?6, hire_date = ?7, contract_end = ?8, monthly_cost_cents = ?9, \
          vacation_days_per_year = ?10, license_types = ?11, license_expiry = ?12, \
@@ -232,17 +304,29 @@ pub fn update(conn: &Connection, id: i64, input: EmployeeInput) -> AppResult<Emp
     if changed == 0 {
         return Err(AppError::NotFound);
     }
+    tx.commit()?;
     get(conn, id)
 }
 
-pub fn set_active(conn: &Connection, id: i64, active: bool) -> AppResult<Employee> {
-    let changed = conn.execute(
-        "UPDATE employees SET active = ?1, updated_at = datetime('now', 'localtime') WHERE id = ?2",
-        params![active, id],
-    )?;
-    if changed == 0 {
-        return Err(AppError::NotFound);
+/// Archivar (deja la empresa en una fecha, por defecto hoy) o volver a activar.
+/// Al archivar se cierran sus equipos vigentes.
+pub fn set_active(conn: &Connection, id: i64, active: bool, date: Option<String>) -> AppResult<Employee> {
+    get(conn, id)?;
+    let tx = crate::util::Atomic::begin(conn)?;
+    if active {
+        tx.execute(
+            "UPDATE employees SET active = 1, deactivated_on = NULL, updated_at = datetime('now', 'localtime') WHERE id = ?1",
+            [id],
+        )?;
+    } else {
+        let date = clean_date(date, "fecha de baja")?.unwrap_or_else(|| today().format(DATE_FMT).to_string());
+        tx.execute(
+            "UPDATE employees SET active = 0, deactivated_on = ?1, updated_at = datetime('now', 'localtime') WHERE id = ?2",
+            params![date, id],
+        )?;
+        teams::end_open_for(&tx, None, Some(id), &date)?;
     }
+    tx.commit()?;
     get(conn, id)
 }
 
@@ -250,11 +334,12 @@ pub fn set_active(conn: &Connection, id: i64, active: bool) -> AppResult<Employe
 // Nóminas: coste empresa real de cada mes, según la gestoría
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PayrollRow {
     pub employee_id: i64,
     pub name: String,
+    #[ts(type = "\"conductor\" | \"ayudante\" | \"oficina\" | \"otro\"")]
     pub role: String,
     /// Coste mensual habitual de la ficha, para comparar o rellenar.
     pub estimate_cents: Option<i64>,
@@ -262,7 +347,7 @@ pub struct PayrollRow {
     pub cost_cents: Option<i64>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PayrollEntry {
     pub employee_id: i64,
@@ -301,7 +386,7 @@ pub fn payroll_sheet(conn: &Connection, month: &str) -> AppResult<Vec<PayrollRow
 
 pub fn save_payroll(conn: &Connection, month: &str, entries: &[PayrollEntry]) -> AppResult<()> {
     month_bounds(month)?;
-    let tx = conn.unchecked_transaction()?;
+    let tx = crate::util::Atomic::begin(conn)?;
     for e in entries {
         match e.cost_cents {
             None => {
@@ -324,8 +409,8 @@ pub fn save_payroll(conn: &Connection, month: &str, entries: &[PayrollEntry]) ->
     Ok(())
 }
 
-/// Coste de personal de un mes: lo apuntado de la gestoría o, si falta, el coste habitual de la
-/// ficha de cada trabajador activo con contrato en ese mes. Devuelve (céntimos, ¿hay estimaciones?).
+/// Coste de personal de un mes: lo apuntado de la gestoría o, si falta, el coste habitual que
+/// tenía la ficha ese mes, para quien trabajaba entonces. Devuelve (céntimos, ¿hay estimaciones?).
 pub fn staff_cost(conn: &Connection, month: &str) -> AppResult<(i64, bool)> {
     let (start, end) = month_bounds(month)?;
     let (start, end) = (start.format(DATE_FMT).to_string(), end.format(DATE_FMT).to_string());
@@ -336,16 +421,15 @@ pub fn staff_cost(conn: &Connection, month: &str) -> AppResult<(i64, bool)> {
             .collect::<rusqlite::Result<Vec<(i64, i64)>>>()?;
         rows.into_iter().collect()
     };
+    let histories = cost_histories(conn)?;
     let mut total: i64 = recorded.values().sum();
     let mut estimated = false;
-    for e in all(conn, false)? {
-        if recorded.contains_key(&e.id) {
+    for e in all(conn, true)? {
+        if recorded.contains_key(&e.id) || !e.employed_between(&start, &end) {
             continue;
         }
-        let Some(cost) = e.monthly_cost_cents else { continue };
-        let started = e.hire_date.as_deref().is_none_or(|h| h <= end.as_str());
-        let not_ended = e.contract_end.as_deref().is_none_or(|c| c >= start.as_str());
-        if started && not_ended {
+        let history = histories.get(&e.id).map(Vec::as_slice).unwrap_or_default();
+        if let Some(cost) = cost_at(history, &end) {
             total += cost;
             estimated = true;
         }
@@ -374,7 +458,30 @@ pub mod tests {
             license_expiry: None,
             cap_expiry: None,
             tachograph_card_expiry: None,
+            costs_from: None,
         }
+    }
+
+    #[test]
+    fn salary_change_and_leaving_do_not_rewrite_the_past() {
+        let conn = open_in_memory().unwrap();
+        let mut a = sample("Ana");
+        a.monthly_cost_cents = Some(200_000);
+        a.hire_date = Some("2025-01-01".into());
+        let a = create(&conn, a).unwrap();
+        let mut raise = sample("Ana");
+        raise.monthly_cost_cents = Some(250_000);
+        raise.hire_date = Some("2025-01-01".into());
+        raise.costs_from = Some("2026-09-01".into());
+        update(&conn, a.id, raise).unwrap();
+        assert_eq!(staff_cost(&conn, "2026-08").unwrap().0, 200_000);
+        assert_eq!(staff_cost(&conn, "2026-09").unwrap().0, 250_000);
+
+        // Deja la empresa en octubre: cuenta octubre, no noviembre, y agosto sigue igual.
+        set_active(&conn, a.id, false, Some("2026-10-15".into())).unwrap();
+        assert_eq!(staff_cost(&conn, "2026-10").unwrap().0, 250_000);
+        assert_eq!(staff_cost(&conn, "2026-11").unwrap().0, 0);
+        assert_eq!(staff_cost(&conn, "2026-08").unwrap().0, 200_000);
     }
 
     #[test]
@@ -397,7 +504,7 @@ pub mod tests {
     fn inactive_hidden_by_default() {
         let conn = open_in_memory().unwrap();
         let e = create(&conn, sample("Ana")).unwrap();
-        set_active(&conn, e.id, false).unwrap();
+        set_active(&conn, e.id, false, None).unwrap();
         assert!(list(&conn, false).unwrap().is_empty());
         assert_eq!(list(&conn, true).unwrap().len(), 1);
     }

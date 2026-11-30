@@ -4,6 +4,7 @@ import { IconTrash } from "@tabler/icons-react";
 
 import { api, errorMessage, type LedgerEntry } from "../api";
 import { fmtDate, fmtEuros } from "../lib/format";
+import { deleteWithUndo } from "../lib/undo";
 
 const KIND = {
   entrega: { label: "Entrega", color: "indigo" },
@@ -24,14 +25,11 @@ export default function CashLedger({ employeeId, onChanged }: { employeeId: numb
 
   async function remove(e: LedgerEntry) {
     if (e.movementId == null) return;
-    if (!window.confirm(`¿Borrar «${e.description}» del ${fmtDate(e.date)}?`)) return;
-    try {
-      await api.deleteCashMovement(e.movementId);
+    const id = e.movementId;
+    await deleteWithUndo(() => api.deleteCashMovement(id), "Movimiento", () => {
       load();
       onChanged();
-    } catch (err) {
-      setError(errorMessage(err));
-    }
+    });
   }
 
   if (error) return <Alert color="red">{error}</Alert>;

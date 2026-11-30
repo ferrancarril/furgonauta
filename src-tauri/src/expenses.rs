@@ -4,20 +4,22 @@ use std::path::Path;
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::attachments::{self, Photo, EXPENSE};
 use crate::error::{AppError, AppResult};
-use crate::util::{check_employee, clean, exists, not_in_future, parse_date};
+use crate::util::{check_employee, clean, exists, fmt_date, fmt_euros, not_in_future, parse_date};
 
 pub const CATEGORIES: &[&str] = &[
     "mantenimiento", "reparacion", "neumaticos", "itv", "peajes", "parking", "multas", "seguros",
     "impuestos", "lavado", "telefonia", "gestoria", "material", "otros",
 ];
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ExpenseInput {
     pub expense_date: String,
+    #[ts(type = "\"mantenimiento\" | \"reparacion\" | \"neumaticos\" | \"itv\" | \"peajes\" | \"parking\" | \"multas\" | \"seguros\" | \"impuestos\" | \"lavado\" | \"telefonia\" | \"gestoria\" | \"material\" | \"otros\"")]
     pub category: String,
     pub vehicle_id: Option<i64>,
     pub employee_id: Option<i64>,
@@ -29,11 +31,12 @@ pub struct ExpenseInput {
     pub notes: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Expense {
     pub id: i64,
     pub expense_date: String,
+    #[ts(type = "\"mantenimiento\" | \"reparacion\" | \"neumaticos\" | \"itv\" | \"peajes\" | \"parking\" | \"multas\" | \"seguros\" | \"impuestos\" | \"lavado\" | \"telefonia\" | \"gestoria\" | \"material\" | \"otros\"")]
     pub category: String,
     pub vehicle_id: Option<i64>,
     pub plate: Option<String>,
@@ -147,8 +150,12 @@ pub fn update(conn: &Connection, id: i64, input: ExpenseInput) -> AppResult<Expe
     get(conn, id)
 }
 
-pub fn delete(conn: &Connection, dir: &Path, id: i64) -> AppResult<()> {
-    attachments::delete_record(conn, dir, EXPENSE, id)
+/// Manda el gasto a la papelera (la factura se conserva). Devuelve el id para «Deshacer».
+pub fn delete(conn: &Connection, id: i64) -> AppResult<i64> {
+    let x = get(conn, id)?;
+    let what = x.description.clone().unwrap_or_else(|| x.category.clone());
+    let summary = format!("Gasto: {what} · {} · {}", fmt_date(&x.expense_date), fmt_euros(x.amount_cents));
+    crate::trash::delete(conn, "expenses", id, &summary)
 }
 
 pub fn set_photo(conn: &Connection, dir: &Path, id: i64, data_base64: &str, ext: &str) -> AppResult<Expense> {

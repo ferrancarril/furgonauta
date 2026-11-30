@@ -1,11 +1,12 @@
 use chrono::{Datelike, Duration, NaiveDate};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::error::{AppError, AppResult};
 use crate::util::{fmt_date, fmt_thousands, parse_date, today, DATE_FMT};
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Reading {
     pub id: i64,
@@ -16,7 +17,7 @@ pub struct Reading {
 }
 
 /// Una fila de la hoja diaria: un vehículo activo con sus lecturas alrededor de la fecha.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DailyRow {
     pub vehicle_id: i64,
@@ -30,7 +31,7 @@ pub struct DailyRow {
     pub next_date: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadingEntry {
     pub vehicle_id: i64,
@@ -150,7 +151,7 @@ pub fn save_daily(conn: &Connection, date: &str, entries: &[ReadingEntry]) -> Ap
     if day > today() {
         return Err(AppError::validation("No se pueden apuntar lecturas de días futuros"));
     }
-    let tx = conn.unchecked_transaction()?;
+    let tx = crate::util::Atomic::begin(conn)?;
     for entry in entries {
         let plate: String = tx
             .query_row("SELECT plate FROM vehicles WHERE id = ?1", [entry.vehicle_id], |r| r.get(0))
@@ -233,12 +234,19 @@ pub fn history(conn: &Connection, vehicle_id: i64) -> AppResult<Vec<Reading>> {
     Ok(readings)
 }
 
-pub fn delete(conn: &Connection, reading_id: i64) -> AppResult<()> {
-    let changed = conn.execute("DELETE FROM odometer_readings WHERE id = ?1", [reading_id])?;
-    if changed == 0 {
-        return Err(AppError::NotFound);
-    }
-    Ok(())
+/// Manda la lectura a la papelera. Devuelve el id para «Deshacer».
+pub fn delete(conn: &Connection, reading_id: i64) -> AppResult<i64> {
+    let (plate, date, km): (String, String, i64) = conn
+        .query_row(
+            "SELECT v.plate, r.reading_date, r.km FROM odometer_readings r \
+             JOIN vehicles v ON v.id = r.vehicle_id WHERE r.id = ?1",
+            [reading_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?
+        .ok_or(AppError::NotFound)?;
+    let summary = format!("Lectura de {plate} · {} · {} km", fmt_date(&date), fmt_thousands(km));
+    crate::trash::delete(conn, "odometer_readings", reading_id, &summary)
 }
 
 #[cfg(test)]

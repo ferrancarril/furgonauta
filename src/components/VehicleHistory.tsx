@@ -4,6 +4,7 @@ import { IconTrash } from "@tabler/icons-react";
 
 import { api, errorMessage, type Reading } from "../api";
 import { fmtDate, fmtKm } from "../lib/format";
+import { deleteWithUndo } from "../lib/undo";
 
 export default function VehicleHistory({ vehicleId, onChanged }: { vehicleId: number; onChanged: () => void }) {
   const [rows, setRows] = useState<Reading[] | null>(null);
@@ -19,14 +20,10 @@ export default function VehicleHistory({ vehicleId, onChanged }: { vehicleId: nu
   useEffect(load, [load]);
 
   async function remove(r: Reading) {
-    if (!window.confirm(`¿Borrar la lectura del ${fmtDate(r.readingDate)} (${fmtKm(r.km)})?`)) return;
-    try {
-      await api.deleteReading(r.id);
+    await deleteWithUndo(() => api.deleteReading(r.id), "Lectura", () => {
       load();
       onChanged();
-    } catch (e) {
-      setError(errorMessage(e));
-    }
+    });
   }
 
   if (error) return <Alert color="red">{error}</Alert>;

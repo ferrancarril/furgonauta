@@ -5,17 +5,18 @@ use std::collections::HashMap;
 use chrono::NaiveDate;
 use rusqlite::{params, Connection};
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::absences;
 use crate::employees::{self, month_bounds};
 use crate::error::{AppError, AppResult};
 use crate::odometer;
 use crate::util::{today, DATE_FMT};
-use crate::vehicles::{self, Vehicle};
+use crate::vehicles::{self, costs_at, CostRow, Vehicle};
 
 const MAX_MONTHS: usize = 36;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MonthStat {
     pub month: String,
@@ -33,7 +34,7 @@ pub struct MonthStat {
     pub cents_per_km: Option<f64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct VehicleStat {
     pub vehicle_id: i64,
@@ -48,19 +49,21 @@ pub struct VehicleStat {
     pub liters_per_100km: Option<f64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CategoryStat {
+    #[ts(type = "\"mantenimiento\" | \"reparacion\" | \"neumaticos\" | \"itv\" | \"peajes\" | \"parking\" | \"multas\" | \"seguros\" | \"impuestos\" | \"lavado\" | \"telefonia\" | \"gestoria\" | \"material\" | \"otros\"")]
     pub category: String,
     pub amount_cents: i64,
     pub count: i64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct EmployeeStat {
     pub employee_id: i64,
     pub name: String,
+    #[ts(type = "\"conductor\" | \"ayudante\" | \"oficina\" | \"otro\"")]
     pub role: String,
     pub cost_cents: i64,
     pub cost_estimated: bool,
@@ -70,7 +73,7 @@ pub struct EmployeeStat {
     pub fines_count: i64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Analytics {
     pub from_month: String,
@@ -107,24 +110,43 @@ fn months_between(from: &str, to: &str) -> AppResult<Vec<String>> {
     Ok(out)
 }
 
-/// Coste fijo de un vehículo en un mes (cuota + seguro/12) si estaba en la flota ese mes.
-fn vehicle_fixed_in_month(v: &Vehicle, start: NaiveDate, end: NaiveDate) -> i64 {
-    let added = &v.created_at[..10.min(v.created_at.len())];
-    let begin = match &v.contract_start {
-        Some(c) if c.as_str() < added => c.as_str(),
-        _ => added,
-    };
-    let finish = match (&v.contract_end, v.active) {
-        (Some(c), _) => Some(c.as_str()),
-        (None, false) => Some(&v.updated_at[..10.min(v.updated_at.len())]),
-        (None, true) => None,
-    };
+/// Coste fijo de un vehículo en un mes: seguro/12 mientras está en la flota, y la cuota
+/// (renting/leasing) o la letra (propio financiado) solo dentro de su periodo de pago.
+///
+/// Los importes son los vigentes ese mes según el histórico (`history`); si está vacío se usan
+/// los de la ficha.
+pub fn vehicle_fixed_in_month(v: &Vehicle, history: &[CostRow], start: NaiveDate, end: NaiveDate) -> i64 {
+    let date_part = |s: &str| s[..10.min(s.len())].to_string();
     let (s, e) = (start.format(DATE_FMT).to_string(), end.format(DATE_FMT).to_string());
-    let in_fleet = begin <= e.as_str() && finish.is_none_or(|f| f >= s.as_str());
+    let own = v.ownership == "propio";
+
+    // Entrada en la flota: alta en la app, o antes si la compra o el contrato son anteriores.
+    let mut begin = date_part(&v.created_at);
+    let entry = if own { &v.purchase_date } else { &v.contract_start };
+    if let Some(d) = entry {
+        if *d < begin {
+            begin = d.clone();
+        }
+    }
+    // Salida: los de renting/leasing al terminar el contrato; cualquiera al retirarse de la flota.
+    // En los propios, contract_end es la última letra y el vehículo sigue en la flota.
+    let mut finish = if own { None } else { v.contract_end.clone() };
+    if let Some(off) = &v.deactivated_on {
+        finish = Some(finish.map_or(off.clone(), |f| f.min(off.clone())));
+    }
+    let in_fleet = begin <= e && finish.as_deref().is_none_or(|f| f >= s.as_str());
     if !in_fleet {
         return 0;
     }
-    v.monthly_cost_cents.unwrap_or(0) + v.insurance_annual_cents.unwrap_or(0) / 12
+
+    let (monthly, insurance) = match costs_at(history, &e) {
+        Some(c) => (c.monthly_cost_cents, c.insurance_annual_cents),
+        None => (v.monthly_cost_cents, v.insurance_annual_cents),
+    };
+    let paying = v.contract_start.as_deref().is_none_or(|c| c <= e.as_str())
+        && v.contract_end.as_deref().is_none_or(|c| c >= s.as_str());
+    let payment = if paying { monthly.unwrap_or(0) } else { 0 };
+    payment + insurance.unwrap_or(0) / 12
 }
 
 /// Sumas por mes ('YYYY-MM') de una tabla con fecha e importe.
@@ -143,6 +165,11 @@ pub fn build(conn: &Connection, from_month: &str, to_month: &str) -> AppResult<A
     let (from, to) = (range_start.format(DATE_FMT).to_string(), range_end.format(DATE_FMT).to_string());
 
     let fleet = vehicles::list(conn, true)?;
+    let histories: HashMap<i64, Vec<CostRow>> = fleet
+        .iter()
+        .map(|i| Ok((i.vehicle.id, vehicles::cost_history(conn, i.vehicle.id)?)))
+        .collect::<AppResult<_>>()?;
+    let history_of = |id: i64| histories.get(&id).map(Vec::as_slice).unwrap_or_default();
     let fuel = sums_by_month(
         conn,
         "SELECT substr(ticket_date, 1, 7), SUM(amount_cents), COALESCE(SUM(liters_centis), 0) \
@@ -173,7 +200,7 @@ pub fn build(conn: &Connection, from_month: &str, to_month: &str) -> AppResult<A
         let mut fixed = 0;
         for item in &fleet {
             km += odometer::km_between(conn, item.vehicle.id, start, end)?;
-            fixed += vehicle_fixed_in_month(&item.vehicle, start, end);
+            fixed += vehicle_fixed_in_month(&item.vehicle, history_of(item.vehicle.id), start, end);
         }
         let (fuel_cents, liters) = fuel.get(m).copied().unwrap_or((0, 0));
         let avg = priced.get(m).filter(|(_, l)| *l > 0).map(|(a, l)| a * 100 / l);
@@ -214,7 +241,7 @@ pub fn build(conn: &Connection, from_month: &str, to_month: &str) -> AppResult<A
         let mut fixed = 0;
         for m in &months {
             let (s, e) = month_bounds(m)?;
-            fixed += vehicle_fixed_in_month(v, s, e);
+            fixed += vehicle_fixed_in_month(v, history_of(v.id), s, e);
         }
         let km = odometer::km_between(conn, v.id, range_start, range_end)?;
         let total = fuel_cents + expenses_cents + fixed;
@@ -265,8 +292,10 @@ pub fn build(conn: &Connection, from_month: &str, to_month: &str) -> AppResult<A
             .collect::<rusqlite::Result<Vec<_>>>()?;
         rows.into_iter().collect()
     };
+    let staff_histories = employees::cost_histories(conn)?;
     let mut employee_stats = Vec::new();
     for e in employees::all(conn, true)? {
+        let history = staff_histories.get(&e.id).map(Vec::as_slice).unwrap_or_default();
         let mut cost = 0;
         let mut estimated = false;
         for m in &months {
@@ -276,10 +305,10 @@ pub fn build(conn: &Connection, from_month: &str, to_month: &str) -> AppResult<A
             }
             let (s, end) = month_bounds(m)?;
             let (s, end) = (s.format(DATE_FMT).to_string(), end.format(DATE_FMT).to_string());
-            let employed = e.active
-                && e.hire_date.as_deref().is_none_or(|h| h <= end.as_str())
-                && e.contract_end.as_deref().is_none_or(|c| c >= s.as_str());
-            if let (true, Some(c)) = (employed, e.monthly_cost_cents) {
+            if !e.employed_between(&s, &end) {
+                continue;
+            }
+            if let Some(c) = employees::cost_at(history, &end) {
                 cost += c;
                 estimated = true;
             }
@@ -381,5 +410,41 @@ mod tests {
         let es = &a.employees[0];
         assert_eq!((es.cost_cents, es.fines_cents, es.fines_count), (260_000, 10_000, 1));
         assert!(build(&conn, "2020-01", "2026-10").is_err());
+    }
+
+    #[test]
+    fn paid_off_own_vehicle_keeps_insurance_but_not_the_payment() {
+        let conn = open_in_memory().unwrap();
+        let mut vi = vehicle("1188LDS");
+        vi.ownership = "propio".into();
+        vi.purchase_date = Some("2023-03-01".into());
+        vi.monthly_cost_cents = Some(52_000);
+        vi.contract_start = Some("2023-04-01".into());
+        vi.contract_end = Some("2026-06-30".into());
+        vi.contract_km_per_year = None;
+        vi.insurance_annual_cents = Some(120_000);
+        let v = vehicles::create(&conn, vi, None).unwrap();
+        let month = |m: &str| month_bounds(m).unwrap();
+
+        let (s, e) = month("2026-05");
+        assert_eq!(vehicle_fixed_in_month(&v, &[], s, e), 52_000 + 10_000);
+        // Ya pagado: sigue en la flota y sigue pagando seguro.
+        let (s, e) = month("2026-10");
+        assert_eq!(vehicle_fixed_in_month(&v, &[], s, e), 10_000);
+        // Antes de comprarlo no cuesta nada.
+        let (s, e) = month("2023-01");
+        assert_eq!(vehicle_fixed_in_month(&v, &[], s, e), 0);
+    }
+
+    #[test]
+    fn renting_ends_with_the_contract() {
+        let conn = open_in_memory().unwrap();
+        let mut vi = vehicle("4821LKM");
+        vi.contract_start = Some("2022-01-01".into());
+        vi.contract_end = Some("2026-06-30".into());
+        vi.insurance_annual_cents = Some(120_000);
+        let v = vehicles::create(&conn, vi, None).unwrap();
+        let (s, e) = month_bounds("2026-10").unwrap();
+        assert_eq!(vehicle_fixed_in_month(&v, &[], s, e), 0);
     }
 }

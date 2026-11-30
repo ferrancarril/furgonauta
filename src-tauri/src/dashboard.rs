@@ -1,8 +1,13 @@
-use chrono::{Duration, NaiveDate};
+use chrono::{Datelike, Duration, NaiveDate};
 use rusqlite::Connection;
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::absences;
+use crate::analytics;
+use crate::backup;
+use crate::documents;
+use crate::settings;
 use crate::employees;
 use crate::error::AppResult;
 use crate::fuel;
@@ -16,10 +21,16 @@ const WARN_DAYS: i64 = 30;
 /// Días de antelación para avisar de ausencias que dejan un equipo incompleto.
 const ABSENCE_WARN_DAYS: i64 = 7;
 
-#[derive(Debug, Clone, Serialize)]
+const MONTHS: [&str; 12] = [
+    "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre",
+    "diciembre",
+];
+
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Alert {
     /// "danger" (vencido / excedido) o "warning" (próximo).
+    #[ts(type = "\"danger\" | \"warning\"")]
     pub severity: &'static str,
     /// Matrícula o nombre del trabajador.
     pub subject: String,
@@ -31,7 +42,7 @@ pub struct Alert {
     pub days: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct VehicleKm {
     pub vehicle_id: i64,
@@ -39,7 +50,7 @@ pub struct VehicleKm {
     pub km: i64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Dashboard {
     pub today: String,
@@ -99,10 +110,11 @@ pub fn build(conn: &Connection, now: NaiveDate) -> AppResult<Dashboard> {
     let mut monthly_fixed_cost_cents = 0;
     let mut readings_today = 0;
 
+    let (month_start, month_end) = odometer::month_bounds(now);
     for item in &items {
         let v = &item.vehicle;
-        monthly_fixed_cost_cents +=
-            v.monthly_cost_cents.unwrap_or(0) + v.insurance_annual_cents.unwrap_or(0) / 12;
+        let history = vehicles::cost_history(conn, v.id)?;
+        monthly_fixed_cost_cents += analytics::vehicle_fixed_in_month(v, &history, month_start, month_end);
         if item.last_reading_date.as_deref() == Some(today_iso.as_str()) {
             readings_today += 1;
         }
@@ -111,7 +123,8 @@ pub fn build(conn: &Connection, now: NaiveDate) -> AppResult<Dashboard> {
         let contract_label = match v.ownership.as_str() {
             "renting" => "Fin del renting",
             "leasing" => "Fin del leasing",
-            _ => "Fin de contrato",
+            // En los propios, el fin de contrato es el último pago de la financiación.
+            _ => "Última letra de la financiación",
         };
         let id = Some(v.id);
         alerts.extend(
@@ -162,6 +175,69 @@ pub fn build(conn: &Connection, now: NaiveDate) -> AppResult<Dashboard> {
         );
     }
 
+    // Documentos del archivo con fecha de caducidad (pólizas, tarjetas de transporte, contratos…).
+    let horizon_docs = (now + Duration::days(WARN_DAYS)).format(DATE_FMT).to_string();
+    for d in documents::expiring(conn, &horizon_docs)? {
+        let (vehicle_id, employee_id) = match d.owner_type.as_str() {
+            "vehiculo" => (d.owner_id, None),
+            "trabajador" => (None, d.owner_id),
+            _ => (None, None),
+        };
+        alerts.extend(due_alert(&d.owner_name, vehicle_id, employee_id, &documents::label(&d), &d.expires_on, now));
+    }
+
+    // Copias de seguridad.
+    let backup_alert = |severity, message: String| Alert {
+        severity,
+        subject: "Copia de seguridad".into(),
+        vehicle_id: None,
+        employee_id: None,
+        message,
+        due_date: None,
+        days: Some(0),
+    };
+    if let Some(err) = settings::get(conn, settings::DAILY_BACKUP_ERROR)? {
+        alerts.push(backup_alert("danger", format!("La copia diaria automática ha fallado: {err}")));
+    }
+    let external_days = settings::get(conn, settings::EXTERNAL_BACKUP_LAST)?
+        .and_then(|d| NaiveDate::parse_from_str(&d[..10.min(d.len())], DATE_FMT).ok())
+        .map(|d| (now - d).num_days());
+    match external_days {
+        None if !items.is_empty() => alerts.push(backup_alert(
+            "warning",
+            "Todavía no has hecho ninguna copia en un USB. Si el portátil se estropea, se perdería todo.".into(),
+        )),
+        Some(d) if d > backup::EXTERNAL_WARN_DAYS => alerts.push(backup_alert(
+            "warning",
+            format!("Hace {d} días de la última copia en un USB: conviene hacer otra."),
+        )),
+        _ => {}
+    }
+
+    // Nóminas del mes pasado sin apuntar (solo si ya había plantilla dada de alta antes de este mes).
+    let prev_month = month_start - Duration::days(1);
+    let prev_key = prev_month.format("%Y-%m").to_string();
+    let (staff_before, payroll_rows): (i64, i64) = conn.query_row(
+        "SELECT (SELECT COUNT(*) FROM employees WHERE active = 1 AND created_at < ?1),
+                (SELECT COUNT(*) FROM payroll WHERE month = ?2)",
+        [month_start.format(DATE_FMT).to_string(), prev_key],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if staff_before > 0 && payroll_rows == 0 {
+        alerts.push(Alert {
+            severity: "warning",
+            subject: "Nóminas".into(),
+            vehicle_id: None,
+            employee_id: None,
+            message: format!(
+                "Faltan las nóminas de {}: cópialas del resumen de la gestoría para que el análisis use el coste real.",
+                MONTHS[prev_month.month0() as usize]
+            ),
+            due_date: None,
+            days: Some(0),
+        });
+    }
+
     // Ausencias de hoy y de los próximos días que dejan un equipo incompleto.
     let horizon = (now + Duration::days(ABSENCE_WARN_DAYS)).format(DATE_FMT).to_string();
     let upcoming = absences::list(conn, &today_iso, &horizon)?;
@@ -197,7 +273,6 @@ pub fn build(conn: &Connection, now: NaiveDate) -> AppResult<Dashboard> {
     alerts.sort_by_key(|a| (a.severity != "danger", a.days.unwrap_or(i64::MAX)));
     km_by_vehicle.sort_by_key(|v| std::cmp::Reverse(v.km));
 
-    let (month_start, month_end) = odometer::month_bounds(now);
     let (ms, me) = (month_start.format(DATE_FMT).to_string(), month_end.format(DATE_FMT).to_string());
     let fuel = fuel::summary(conn, &ms, &me)?;
     let expenses_this_month_cents: i64 = conn.query_row(
@@ -291,11 +366,39 @@ mod tests {
         assert_eq!(dash.readings_today, 1);
         assert_eq!(dash.monthly_fixed_cost_cents, 85_000 + 10_000);
         let messages: Vec<_> = dash.alerts.iter().map(|a| a.message.as_str()).collect();
-        assert_eq!(dash.alerts.len(), 4, "{messages:?}");
+        assert_eq!(dash.alerts.len(), 5, "{messages:?}");
         assert_eq!(dash.alerts[0].severity, "danger");
         assert!(dash.alerts[0].message.starts_with("ITV"));
         assert!(messages.iter().any(|m| m.starts_with("CAP")));
         assert!(messages.iter().any(|m| m.contains("se queda incompleto")));
+        assert!(messages.iter().any(|m| m.contains("ninguna copia en un USB")));
         assert!(dash.absent_today.is_empty());
+
+        // Con una copia en USB reciente, ese aviso desaparece; si es antigua, vuelve.
+        settings::set(&conn, settings::EXTERNAL_BACKUP_LAST, &format!("{} 10:00", fmt(now))).unwrap();
+        assert_eq!(build(&conn, now).unwrap().alerts.len(), 4);
+        settings::set(&conn, settings::EXTERNAL_BACKUP_LAST, &format!("{} 10:00", fmt(now - Duration::days(9)))).unwrap();
+        let old = build(&conn, now).unwrap();
+        assert!(old.alerts.iter().any(|a| a.message.starts_with("Hace 9 días")));
+    }
+
+    #[test]
+    fn reminds_missing_payroll_of_last_month() {
+        let conn = open_in_memory().unwrap();
+        let now = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
+        let has_alert = |conn: &Connection| build(conn, now).unwrap().alerts.iter().any(|a| a.subject == "Nóminas");
+
+        // Plantilla dada de alta este mes: todavía no se le pueden pedir nóminas.
+        let ana = employees::create(&conn, employee("Ana")).unwrap();
+        conn.execute("UPDATE employees SET created_at = '2026-03-02 09:00:00'", []).unwrap();
+        assert!(!has_alert(&conn));
+
+        conn.execute("UPDATE employees SET created_at = '2026-01-15 09:00:00'", []).unwrap();
+        let alert = build(&conn, now).unwrap().alerts.into_iter().find(|a| a.subject == "Nóminas").unwrap();
+        assert!(alert.message.contains("febrero"), "{}", alert.message);
+
+        conn.execute("INSERT INTO payroll (employee_id, month, cost_cents) VALUES (?1, '2026-02', 210000)", [ana.id])
+            .unwrap();
+        assert!(!has_alert(&conn));
     }
 }
