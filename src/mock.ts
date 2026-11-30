@@ -166,12 +166,17 @@ for (let d = DAYS_OF_HISTORY - 5; d >= 1; d -= 3) {
     // El 2215KZP gasta bastante más que el resto (para que salga en el análisis).
     const liters = Math.round((2700 + rnd() * 600) * (v.plate === "2215KZP" ? 1.25 : 1));
     const price = 142 + Math.round(rnd() * 8) + Math.round((DAYS_OF_HISTORY - d) / 40);
+    const amount = Math.min(5000, Math.round((liters * price) / 100));
     tickets.push({
       id: nextId++, ticketDate: date, vehicleId: v.id, employeeId: emp.id, payment: "efectivo",
-      amountCents: Math.min(5000, Math.round((liters * price) / 100)), litersCentis: liters,
+      amountCents: amount, litersCentis: liters,
       station: STATIONS[(d + i) % STATIONS.length], invoiceNumber: d % 7 === 0 ? null : `F${2026000 + d * 10 + i}`,
       withInvoice: d % 7 !== 0, notes: null, photo: null, createdAt: stamp(),
     });
+    // El cambio se devuelve casi siempre, salvo en los últimos días.
+    if (d > 6 && amount < 5000) {
+      cash.push({ id: nextId++, employeeId: emp.id, date, kind: "devolucion", amountCents: 5000 - amount, notes: null, createdAt: stamp() });
+    }
   });
 }
 cash.push({ id: nextId++, employeeId: employees[0].id, date: todayIso(), kind: "entrega", amountCents: 5000, notes: null, createdAt: stamp() });
