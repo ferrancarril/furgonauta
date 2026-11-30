@@ -1,0 +1,252 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  ActionIcon,
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Group,
+  Loader,
+  Menu,
+  Modal,
+  Stack,
+  Switch,
+  Table,
+  Tabs,
+  Text,
+  Title,
+} from "@mantine/core";
+import { notifications } from "@mantine/notifications";
+import { IconArchive, IconArchiveOff, IconDots, IconFileEuro, IconPencil, IconPlus, IconUsers } from "@tabler/icons-react";
+import dayjs from "dayjs";
+
+import { api, errorMessage, type EmployeeListItem } from "../api";
+import EmployeeForm from "../components/EmployeeForm";
+import PayrollSheet from "../components/PayrollSheet";
+import { fmtDate, fmtEuros } from "../lib/format";
+import { ABSENCE_COLOR, ABSENCE_LABEL, CONTRACT_LABEL, ROLE_LABEL } from "../lib/labels";
+
+/** El documento (carnet, CAP, tarjeta) que caduca antes. */
+function nextDocument(e: EmployeeListItem): { label: string; date: string } | null {
+  const docs = [
+    { label: "Carnet", date: e.licenseExpiry },
+    { label: "CAP", date: e.capExpiry },
+    { label: "Tarjeta tacógrafo", date: e.tachographCardExpiry },
+  ].filter((d): d is { label: string; date: string } => !!d.date);
+  docs.sort((a, b) => a.date.localeCompare(b.date));
+  return docs[0] ?? null;
+}
+
+function DocCell({ e }: { e: EmployeeListItem }) {
+  const doc = nextDocument(e);
+  if (!doc) return <Text size="sm" c="dimmed">—</Text>;
+  const days = dayjs(doc.date).diff(dayjs().startOf("day"), "day");
+  const color = days < 0 ? "red" : days <= 30 ? "orange" : undefined;
+  return (
+    <div>
+      <Text size="sm" c={color} fw={color ? 600 : undefined}>
+        {doc.label} · {fmtDate(doc.date)}
+      </Text>
+      <Text size="xs" c="dimmed">
+        {days < 0 ? `caducado hace ${-days} días` : `en ${days} días`}
+      </Text>
+    </div>
+  );
+}
+
+function Staff() {
+  const [items, setItems] = useState<EmployeeListItem[] | null>(null);
+  const [showInactive, setShowInactive] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<EmployeeListItem | "new" | null>(null);
+
+  const load = useCallback(() => {
+    api.listEmployees(showInactive).then(setItems).catch((e) => setError(errorMessage(e)));
+  }, [showInactive]);
+
+  useEffect(load, [load]);
+
+  async function toggleActive(e: EmployeeListItem) {
+    if (e.active && !window.confirm(`¿Dar de baja a ${e.name}? Se conserva todo su historial.`)) return;
+    try {
+      await api.setEmployeeActive(e.id, !e.active);
+      notifications.show({ color: "teal", message: `${e.name}: ${e.active ? "dado de baja" : "reactivado"}` });
+      load();
+    } catch (err) {
+      notifications.show({ color: "red", message: errorMessage(err) });
+    }
+  }
+
+  const monthlyTotal = (items ?? []).filter((e) => e.active).reduce((s, e) => s + (e.monthlyCostCents ?? 0), 0);
+
+  return (
+    <Stack gap="md">
+      <Group justify="space-between">
+        <Text size="sm" c="dimmed">
+          {items ? `${items.filter((e) => e.active).length} trabajadores activos · coste habitual ${fmtEuros(monthlyTotal)}/mes` : " "}
+        </Text>
+        <Group>
+          <Switch label="Mostrar dados de baja" checked={showInactive} onChange={(e) => setShowInactive(e.currentTarget.checked)} />
+          <Button leftSection={<IconPlus size={18} />} onClick={() => setEditing("new")}>
+            Añadir trabajador
+          </Button>
+        </Group>
+      </Group>
+
+      {error && <Alert color="red">{error}</Alert>}
+
+      <Card withBorder padding={0}>
+        {items === null ? (
+          <Group p="xl" justify="center">
+            <Loader />
+          </Group>
+        ) : items.length === 0 ? (
+          <Stack align="center" p="xl" gap="xs">
+            <IconUsers size={40} stroke={1.2} color="var(--mantine-color-dimmed)" />
+            <Text c="dimmed">Todavía no hay trabajadores.</Text>
+            <Button variant="light" onClick={() => setEditing("new")}>
+              Dar de alta el primero
+            </Button>
+          </Stack>
+        ) : (
+          <Table.ScrollContainer minWidth={1050}>
+            <Table verticalSpacing="sm" horizontalSpacing="md" highlightOnHover>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Nombre</Table.Th>
+                  <Table.Th>Contrato</Table.Th>
+                  <Table.Th>Hoy</Table.Th>
+                  <Table.Th className="num">Coste/mes</Table.Th>
+                  <Table.Th className="num">Vacaciones</Table.Th>
+                  <Table.Th>Próximo documento</Table.Th>
+                  <Table.Th className="num">Efectivo</Table.Th>
+                  <Table.Th w={50} />
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {items.map((e) => (
+                  <Table.Tr key={e.id} style={{ opacity: e.active ? 1 : 0.55 }}>
+                    <Table.Td>
+                      <Text fw={600} size="sm" style={{ whiteSpace: "nowrap" }}>
+                        {e.name}
+                      </Text>
+                      <Text size="xs" c="dimmed">
+                        {ROLE_LABEL[e.role]}
+                        {e.licenseTypes ? ` · ${e.licenseTypes}` : ""}
+                        {!e.active && " · de baja"}
+                      </Text>
+                    </Table.Td>
+                    <Table.Td>
+                      <Text size="sm">{e.contractType ? CONTRACT_LABEL[e.contractType] : "—"}</Text>
+                      <Text size="xs" c="dimmed">
+                        {e.hireDate ? `desde ${fmtDate(e.hireDate)}` : ""}
+                        {e.contractEnd ? ` · hasta ${fmtDate(e.contractEnd)}` : ""}
+                      </Text>
+                    </Table.Td>
+                    <Table.Td>
+                      {e.absentToday ? (
+                        <Badge variant="light" color={ABSENCE_COLOR[e.absentToday]}>
+                          {ABSENCE_LABEL[e.absentToday]}
+                        </Badge>
+                      ) : e.teamPlate ? (
+                        <Text size="sm" ff="monospace" fw={600}>
+                          {e.teamPlate}
+                        </Text>
+                      ) : (
+                        <Text size="sm" c="dimmed">
+                          Sin equipo
+                        </Text>
+                      )}
+                    </Table.Td>
+                    <Table.Td className="num">{fmtEuros(e.monthlyCostCents)}</Table.Td>
+                    <Table.Td className="num">
+                      <Text size="sm" c={e.vacationDaysLeft < 0 ? "red" : undefined}>
+                        {e.vacationDaysLeft} de {e.vacationDaysPerYear} días
+                      </Text>
+                    </Table.Td>
+                    <Table.Td>
+                      <DocCell e={e} />
+                    </Table.Td>
+                    <Table.Td className="num">
+                      <Text size="sm" c={e.cashBalanceCents === 0 ? "dimmed" : undefined}>
+                        {e.cashBalanceCents < 0 ? `Se le deben ${fmtEuros(-e.cashBalanceCents)}` : fmtEuros(e.cashBalanceCents)}
+                      </Text>
+                    </Table.Td>
+                    <Table.Td>
+                      <Menu position="bottom-end" withinPortal>
+                        <Menu.Target>
+                          <ActionIcon variant="subtle" color="gray" aria-label="Acciones">
+                            <IconDots size={18} />
+                          </ActionIcon>
+                        </Menu.Target>
+                        <Menu.Dropdown>
+                          <Menu.Item leftSection={<IconPencil size={16} />} onClick={() => setEditing(e)}>
+                            Editar ficha
+                          </Menu.Item>
+                          <Menu.Divider />
+                          <Menu.Item
+                            color={e.active ? "red" : undefined}
+                            leftSection={e.active ? <IconArchive size={16} /> : <IconArchiveOff size={16} />}
+                            onClick={() => toggleActive(e)}
+                          >
+                            {e.active ? "Dar de baja" : "Reactivar"}
+                          </Menu.Item>
+                        </Menu.Dropdown>
+                      </Menu>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        )}
+      </Card>
+
+      <Modal
+        opened={editing !== null}
+        onClose={() => setEditing(null)}
+        title={<Text fw={600} size="lg">{editing === "new" ? "Nuevo trabajador" : `Ficha de ${editing?.name ?? ""}`}</Text>}
+        size="xl"
+      >
+        {editing !== null && (
+          <EmployeeForm
+            employee={editing === "new" ? null : editing}
+            onCancel={() => setEditing(null)}
+            onSaved={() => {
+              notifications.show({ color: "teal", message: editing === "new" ? "Trabajador dado de alta" : "Cambios guardados" });
+              setEditing(null);
+              load();
+            }}
+          />
+        )}
+      </Modal>
+    </Stack>
+  );
+}
+
+export default function EmployeesPage() {
+  return (
+    <Stack gap="lg">
+      <div>
+        <Title order={2}>Trabajadores</Title>
+        <Text c="dimmed">Plantilla, contratos, documentos y coste de las nóminas.</Text>
+      </div>
+      <Tabs defaultValue="plantilla" keepMounted={false}>
+        <Tabs.List>
+          <Tabs.Tab value="plantilla" leftSection={<IconUsers size={16} />}>
+            Plantilla
+          </Tabs.Tab>
+          <Tabs.Tab value="nominas" leftSection={<IconFileEuro size={16} />}>
+            Nóminas
+          </Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="plantilla" pt="md">
+          <Staff />
+        </Tabs.Panel>
+        <Tabs.Panel value="nominas" pt="md">
+          <PayrollSheet />
+        </Tabs.Panel>
+      </Tabs>
+    </Stack>
+  );
+}

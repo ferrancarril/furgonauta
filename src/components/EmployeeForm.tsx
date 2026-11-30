@@ -1,0 +1,154 @@
+import { useState } from "react";
+import { Alert, Button, Divider, Group, NumberInput, Select, SimpleGrid, Stack, Text, TextInput, Textarea } from "@mantine/core";
+import { DateInput } from "@mantine/dates";
+import { useForm } from "@mantine/form";
+
+import { api, errorMessage, type ContractType, type Employee, type EmployeeInput, type Role } from "../api";
+import { fromCents, toCents } from "../lib/format";
+import { CONTRACT_LABEL, ROLE_LABEL, toOptions } from "../lib/labels";
+
+interface FormValues {
+  name: string;
+  dni: string;
+  phone: string;
+  notes: string;
+  role: Role;
+  contractType: ContractType | null;
+  hireDate: string | null;
+  contractEnd: string | null;
+  monthlyCost: number | string;
+  vacationDaysPerYear: number | string;
+  licenseTypes: string;
+  licenseExpiry: string | null;
+  capExpiry: string | null;
+  tachographCardExpiry: string | null;
+}
+
+const dateProps = { valueFormat: "DD/MM/YYYY", placeholder: "dd/mm/aaaa", clearable: true } as const;
+
+export default function EmployeeForm({
+  employee,
+  onSaved,
+  onCancel,
+}: {
+  employee: Employee | null;
+  onSaved: () => void;
+  onCancel: () => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const form = useForm<FormValues>({
+    initialValues: {
+      name: employee?.name ?? "",
+      dni: employee?.dni ?? "",
+      phone: employee?.phone ?? "",
+      notes: employee?.notes ?? "",
+      role: employee?.role ?? "conductor",
+      contractType: employee?.contractType ?? null,
+      hireDate: employee?.hireDate ?? null,
+      contractEnd: employee?.contractEnd ?? null,
+      monthlyCost: fromCents(employee?.monthlyCostCents ?? null),
+      vacationDaysPerYear: employee?.vacationDaysPerYear ?? 30,
+      licenseTypes: employee?.licenseTypes ?? "",
+      licenseExpiry: employee?.licenseExpiry ?? null,
+      capExpiry: employee?.capExpiry ?? null,
+      tachographCardExpiry: employee?.tachographCardExpiry ?? null,
+    },
+    validate: { name: (v) => (v.trim() ? null : "Indica el nombre") },
+  });
+  const isDriver = form.values.role === "conductor";
+
+  async function submit(v: FormValues) {
+    setSaving(true);
+    setError(null);
+    const input: EmployeeInput = {
+      name: v.name,
+      dni: v.dni || null,
+      phone: v.phone || null,
+      notes: v.notes || null,
+      role: v.role,
+      contractType: v.contractType,
+      hireDate: v.hireDate,
+      contractEnd: v.contractEnd,
+      monthlyCostCents: toCents(v.monthlyCost),
+      vacationDaysPerYear: v.vacationDaysPerYear === "" ? 30 : Number(v.vacationDaysPerYear),
+      licenseTypes: v.licenseTypes || null,
+      licenseExpiry: v.licenseExpiry,
+      capExpiry: v.capExpiry,
+      tachographCardExpiry: v.tachographCardExpiry,
+    };
+    try {
+      if (employee) await api.updateEmployee(employee.id, input);
+      else await api.createEmployee(input);
+      onSaved();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={form.onSubmit(submit)}>
+      <Stack gap="md">
+        <Divider label="Datos personales" labelPosition="left" />
+        <SimpleGrid cols={3}>
+          <TextInput label="Nombre y apellidos" required data-autofocus {...form.getInputProps("name")} />
+          <TextInput label="DNI / NIE" {...form.getInputProps("dni")} />
+          <TextInput label="Teléfono" {...form.getInputProps("phone")} />
+        </SimpleGrid>
+
+        <Divider label="Contrato" labelPosition="left" mt="xs" />
+        <SimpleGrid cols={3} style={{ alignItems: "end" }}>
+          <Select label="Puesto" data={toOptions(ROLE_LABEL)} allowDeselect={false} {...form.getInputProps("role")} />
+          <Select label="Tipo de contrato" data={toOptions(CONTRACT_LABEL)} clearable {...form.getInputProps("contractType")} />
+          <NumberInput
+            label="Coste empresa al mes"
+            description="Bruto + Seguridad Social (lo da la gestoría)"
+            thousandSeparator="."
+            decimalSeparator=","
+            decimalScale={2}
+            allowNegative={false}
+            hideControls
+            suffix=" €"
+            {...form.getInputProps("monthlyCost")}
+          />
+          <DateInput label="Fecha de alta" {...dateProps} {...form.getInputProps("hireDate")} />
+          <DateInput label="Fin de contrato" description="Si es temporal" {...dateProps} {...form.getInputProps("contractEnd")} />
+          <NumberInput
+            label="Vacaciones al año"
+            description="Días naturales"
+            min={0}
+            max={60}
+            allowDecimal={false}
+            {...form.getInputProps("vacationDaysPerYear")}
+          />
+        </SimpleGrid>
+
+        <Divider label="Carnets y tarjetas" labelPosition="left" mt="xs" />
+        <SimpleGrid cols={2} style={{ alignItems: "end" }}>
+          <TextInput label="Permisos de conducir" placeholder="B, C, C+E" {...form.getInputProps("licenseTypes")} />
+          <DateInput label="Caducidad del carnet" {...dateProps} {...form.getInputProps("licenseExpiry")} />
+          <DateInput label="Caducidad del CAP" {...dateProps} {...form.getInputProps("capExpiry")} />
+          <DateInput label="Caducidad de la tarjeta de tacógrafo" {...dateProps} {...form.getInputProps("tachographCardExpiry")} />
+        </SimpleGrid>
+        {isDriver && (
+          <Text size="xs" c="dimmed" mt={-6}>
+            Se avisará en el inicio 30 días antes de que caduque cualquiera de estos documentos.
+          </Text>
+        )}
+
+        <Textarea label="Notas" autosize minRows={2} {...form.getInputProps("notes")} />
+        {error && <Alert color="red">{error}</Alert>}
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onCancel}>
+            Cancelar
+          </Button>
+          <Button type="submit" loading={saving}>
+            {employee ? "Guardar cambios" : "Dar de alta"}
+          </Button>
+        </Group>
+      </Stack>
+    </form>
+  );
+}

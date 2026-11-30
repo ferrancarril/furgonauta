@@ -1,0 +1,242 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActionIcon,
+  Alert,
+  Button,
+  Card,
+  Group,
+  Loader,
+  NumberInput,
+  Stack,
+  Table,
+  Text,
+  Title,
+  Tooltip,
+} from "@mantine/core";
+import { DateInput } from "@mantine/dates";
+import { notifications } from "@mantine/notifications";
+import { IconAlertTriangle, IconChevronLeft, IconChevronRight, IconDeviceFloppy } from "@tabler/icons-react";
+import dayjs from "dayjs";
+
+import { api, errorMessage, type DailyRow } from "../api";
+import { fmtDate, fmtKm, todayIso } from "../lib/format";
+
+/** A partir de aquí se avisa de un salto raro (posible error al teclear). */
+const SUSPICIOUS_DAILY_KM = 800;
+
+type Value = number | "";
+
+export default function DailyKmPage() {
+  const [date, setDate] = useState(todayIso());
+  const [rows, setRows] = useState<DailyRow[] | null>(null);
+  const [values, setValues] = useState<Record<number, Value>>({});
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inputs = useRef<(HTMLInputElement | null)[]>([]);
+
+  const load = useCallback(async (d: string) => {
+    setRows(null);
+    setError(null);
+    try {
+      const data = await api.dailyReadings(d);
+      setRows(data);
+      setValues(Object.fromEntries(data.map((r) => [r.vehicleId, r.km ?? ""])));
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    load(date);
+  }, [date, load]);
+
+  const changed = useMemo(
+    () => (rows ?? []).filter((r) => (values[r.vehicleId] ?? "") !== (r.km ?? "")),
+    [rows, values],
+  );
+
+  const isToday = date === todayIso();
+  const shift = (days: number) => setDate(dayjs(date).add(days, "day").format("YYYY-MM-DD"));
+
+  async function save() {
+    if (changed.length === 0) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api.saveDailyReadings(
+        date,
+        changed.map((r) => {
+          const v = values[r.vehicleId];
+          return { vehicleId: r.vehicleId, km: v === "" || v == null ? null : v };
+        }),
+      );
+      notifications.show({
+        color: "teal",
+        title: "Lecturas guardadas",
+        message: `${changed.length} ${changed.length === 1 ? "vehículo" : "vehículos"} · ${fmtDate(date)}`,
+      });
+      await load(date);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Stack gap="lg">
+      <Group justify="space-between" align="flex-end">
+        <div>
+          <Title order={2}>Kilometraje diario</Title>
+          <Text c="dimmed">Apunta lo que marca el cuentakilómetros de cada vehículo.</Text>
+        </div>
+        <Group gap="xs">
+          <ActionIcon variant="default" size="lg" onClick={() => shift(-1)} aria-label="Día anterior">
+            <IconChevronLeft size={18} />
+          </ActionIcon>
+          <DateInput
+            value={date}
+            onChange={(v) => v && setDate(v)}
+            valueFormat="dddd DD/MM/YYYY"
+            maxDate={todayIso()}
+            w={210}
+          />
+          <ActionIcon
+            variant="default"
+            size="lg"
+            onClick={() => shift(1)}
+            disabled={isToday}
+            aria-label="Día siguiente"
+          >
+            <IconChevronRight size={18} />
+          </ActionIcon>
+          {!isToday && (
+            <Button variant="subtle" onClick={() => setDate(todayIso())}>
+              Hoy
+            </Button>
+          )}
+        </Group>
+      </Group>
+
+      {error && (
+        <Alert color="red" title="No se ha guardado" icon={<IconAlertTriangle />}>
+          {error}
+        </Alert>
+      )}
+
+      <Card withBorder padding={0}>
+        {rows === null ? (
+          <Group p="xl" justify="center">
+            <Loader />
+          </Group>
+        ) : rows.length === 0 ? (
+          <Text p="xl" c="dimmed" ta="center">
+            No hay vehículos activos. Dalos de alta en «Vehículos».
+          </Text>
+        ) : (
+          <Table verticalSpacing="sm" horizontalSpacing="lg" highlightOnHover>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Vehículo</Table.Th>
+                <Table.Th className="num">Lectura anterior</Table.Th>
+                <Table.Th w={200}>Km del {fmtDate(date)}</Table.Th>
+                <Table.Th className="num">Recorridos</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {rows.map((r, i) => {
+                const v = values[r.vehicleId] ?? "";
+                const delta = v !== "" && r.previousKm != null ? v - r.previousKm : null;
+                const days =
+                  r.previousDate != null ? Math.max(1, dayjs(date).diff(dayjs(r.previousDate), "day")) : 1;
+                const negative = delta != null && delta < 0;
+                const suspicious = delta != null && delta / days > SUSPICIOUS_DAILY_KM;
+                return (
+                  <Table.Tr key={r.vehicleId}>
+                    <Table.Td>
+                      <Text fw={600} ff="monospace">
+                        {r.plate}
+                      </Text>
+                      <Text size="xs" c="dimmed">
+                        {[r.brand, r.model].filter(Boolean).join(" ") || "—"}
+                      </Text>
+                    </Table.Td>
+                    <Table.Td className="num">
+                      <Text size="sm">{fmtKm(r.previousKm)}</Text>
+                      <Text size="xs" c="dimmed">
+                        {r.previousDate ? fmtDate(r.previousDate) : "sin lecturas"}
+                      </Text>
+                    </Table.Td>
+                    <Table.Td>
+                      <NumberInput
+                        ref={(el) => {
+                          inputs.current[i] = el;
+                        }}
+                        value={v}
+                        onChange={(nv) =>
+                          setValues((s) => ({ ...s, [r.vehicleId]: nv === "" ? "" : Number(nv) }))
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            const next = inputs.current[i + 1];
+                            if (next) next.focus();
+                            else save();
+                          }
+                        }}
+                        placeholder="Km"
+                        thousandSeparator="."
+                        decimalSeparator=","
+                        allowDecimal={false}
+                        allowNegative={false}
+                        hideControls
+                        suffix=" km"
+                        error={negative}
+                        size="md"
+                      />
+                    </Table.Td>
+                    <Table.Td className="num">
+                      {delta == null ? (
+                        <Text c="dimmed">—</Text>
+                      ) : negative ? (
+                        <Text c="red" fw={600} size="sm">
+                          Menor que la anterior
+                        </Text>
+                      ) : (
+                        <Group gap={6} justify="flex-end" wrap="nowrap">
+                          {suspicious && (
+                            <Tooltip label="Muchos km para un día: revisa que esté bien escrito">
+                              <IconAlertTriangle size={16} color="var(--mantine-color-orange-6)" />
+                            </Tooltip>
+                          )}
+                          <Text size="sm" fw={500}>
+                            {fmtKm(delta)}
+                          </Text>
+                        </Group>
+                      )}
+                    </Table.Td>
+                  </Table.Tr>
+                );
+              })}
+            </Table.Tbody>
+          </Table>
+        )}
+      </Card>
+
+      <Group justify="space-between">
+        <Text size="sm" c="dimmed">
+          Pulsa Intro para pasar al siguiente vehículo. Deja un campo vacío para borrar la lectura de ese día.
+        </Text>
+        <Button
+          size="md"
+          leftSection={<IconDeviceFloppy size={18} />}
+          onClick={save}
+          loading={saving}
+          disabled={changed.length === 0}
+        >
+          Guardar lecturas{changed.length > 0 ? ` (${changed.length})` : ""}
+        </Button>
+      </Group>
+    </Stack>
+  );
+}

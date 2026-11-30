@@ -1,0 +1,10 @@
+body {
+  background: var(--mantine-color-gray-0);
+}
+
+/* Números alineados en tablas de km e importes. */
+.num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}

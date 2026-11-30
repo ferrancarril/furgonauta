@@ -1,0 +1,365 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Group,
+  Loader,
+  Modal,
+  Progress,
+  SegmentedControl,
+  Select,
+  SimpleGrid,
+  Stack,
+  Table,
+  Text,
+  TextInput,
+  Title,
+  Tooltip,
+} from "@mantine/core";
+import { DatePickerInput } from "@mantine/dates";
+import { useForm } from "@mantine/form";
+import { notifications } from "@mantine/notifications";
+import { IconPlus } from "@tabler/icons-react";
+import dayjs from "dayjs";
+
+import {
+  api,
+  errorMessage,
+  type Absence,
+  type AbsenceInput,
+  type AbsenceKind,
+  type EmployeeListItem,
+  type VacationSummary,
+} from "../api";
+import MonthNav from "../components/MonthNav";
+import { fmtDate, monthRange } from "../lib/format";
+import { ABSENCE_COLOR, ABSENCE_LABEL, toOptions } from "../lib/labels";
+
+const KIND_LETTER: Record<AbsenceKind, string> = { vacaciones: "V", baja: "B", permiso: "P", otro: "O" };
+
+interface FormValues {
+  employeeId: string | null;
+  kind: AbsenceKind;
+  range: [string | null, string | null];
+  notes: string;
+}
+
+function AbsenceForm({
+  absence,
+  initial,
+  employees,
+  onSaved,
+  onCancel,
+}: {
+  absence: Absence | null;
+  initial?: { employeeId: number; date: string };
+  employees: EmployeeListItem[];
+  onSaved: () => void;
+  onCancel: () => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const form = useForm<FormValues>({
+    initialValues: {
+      employeeId: absence ? String(absence.employeeId) : initial ? String(initial.employeeId) : null,
+      kind: absence?.kind ?? "vacaciones",
+      range: absence ? [absence.startDate, absence.endDate] : initial ? [initial.date, initial.date] : [null, null],
+      notes: absence?.notes ?? "",
+    },
+    validate: {
+      employeeId: (v) => (v ? null : "Elige el trabajador"),
+      range: (v) => (v[0] && v[1] ? null : "Elige el primer y el último día"),
+    },
+  });
+  const [start, end] = form.values.range;
+  const days = start && end ? dayjs(end).diff(dayjs(start), "day") + 1 : 0;
+
+  async function submit(v: FormValues) {
+    setSaving(true);
+    setError(null);
+    const input: AbsenceInput = {
+      employeeId: Number(v.employeeId),
+      kind: v.kind,
+      startDate: v.range[0]!,
+      endDate: v.range[1]!,
+      notes: v.notes || null,
+    };
+    try {
+      if (absence) await api.updateAbsence(absence.id, input);
+      else await api.createAbsence(input);
+      onSaved();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove() {
+    if (!absence || !window.confirm("¿Borrar esta ausencia?")) return;
+    try {
+      await api.deleteAbsence(absence.id);
+      onSaved();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  return (
+    <form onSubmit={form.onSubmit(submit)}>
+      <Stack>
+        <SegmentedControl fullWidth data={toOptions(ABSENCE_LABEL)} {...form.getInputProps("kind")} />
+        <Select
+          label="Trabajador"
+          data={employees.map((e) => ({ value: String(e.id), label: e.name }))}
+          searchable
+          required
+          {...form.getInputProps("employeeId")}
+        />
+        <DatePickerInput
+          type="range"
+          label="Días"
+          description={days > 0 ? `${days} días naturales` : "Elige el primer y el último día"}
+          valueFormat="DD/MM/YYYY"
+          allowSingleDateInRange
+          required
+          {...form.getInputProps("range")}
+        />
+        <TextInput label="Notas" {...form.getInputProps("notes")} />
+        {error && <Alert color="red">{error}</Alert>}
+        <Group justify="space-between">
+          {absence ? (
+            <Button variant="subtle" color="red" onClick={remove}>
+              Borrar
+            </Button>
+          ) : (
+            <span />
+          )}
+          <Group>
+            <Button variant="default" onClick={onCancel}>
+              Cancelar
+            </Button>
+            <Button type="submit" loading={saving}>
+              Guardar
+            </Button>
+          </Group>
+        </Group>
+      </Stack>
+    </form>
+  );
+}
+
+export default function AbsencesPage() {
+  const [month, setMonth] = useState(dayjs().format("YYYY-MM"));
+  const [employees, setEmployees] = useState<EmployeeListItem[]>([]);
+  const [absences, setAbsences] = useState<Absence[] | null>(null);
+  const [summary, setSummary] = useState<VacationSummary[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [modal, setModal] = useState<{ absence: Absence | null; initial?: { employeeId: number; date: string }; key: number } | null>(null);
+
+  const { from, to } = monthRange(month);
+  const year = Number(month.slice(0, 4));
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const [e, a, s] = await Promise.all([api.listEmployees(false), api.listAbsences(from, to), api.vacationSummary(year)]);
+      setEmployees(e);
+      setAbsences(a);
+      setSummary(s);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, [from, to, year]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const days = useMemo(() => {
+    const first = dayjs(from);
+    return Array.from({ length: first.daysInMonth() }, (_, i) => first.add(i, "day"));
+  }, [from]);
+
+  const absenceOn = (employeeId: number, date: string) =>
+    absences?.find((a) => a.employeeId === employeeId && a.startDate <= date && a.endDate >= date);
+
+  const todayIso = dayjs().format("YYYY-MM-DD");
+
+  return (
+    <Stack gap="lg">
+      <Group justify="space-between" align="flex-end">
+        <div>
+          <Title order={2}>Vacaciones y bajas</Title>
+          <Text c="dimmed">Pulsa un día en el calendario para apuntar o cambiar una ausencia.</Text>
+        </div>
+        <Group gap="xs">
+          <MonthNav month={month} onChange={setMonth} />
+          <Button leftSection={<IconPlus size={18} />} onClick={() => setModal({ absence: null, key: Date.now() })}>
+            Nueva ausencia
+          </Button>
+        </Group>
+      </Group>
+
+      {error && <Alert color="red">{error}</Alert>}
+
+      <Group gap="md">
+        {(Object.keys(ABSENCE_LABEL) as AbsenceKind[]).map((k) => (
+          <Group key={k} gap={6}>
+            <Badge size="sm" color={ABSENCE_COLOR[k]} variant="filled" w={22} p={0}>
+              {KIND_LETTER[k]}
+            </Badge>
+            <Text size="sm">{ABSENCE_LABEL[k]}</Text>
+          </Group>
+        ))}
+      </Group>
+
+      <Card withBorder padding={0}>
+        {absences === null ? (
+          <Group p="xl" justify="center">
+            <Loader />
+          </Group>
+        ) : employees.length === 0 ? (
+          <Text p="xl" c="dimmed" ta="center">
+            No hay trabajadores activos.
+          </Text>
+        ) : (
+          <Table.ScrollContainer minWidth={1000}>
+            <Table withColumnBorders horizontalSpacing={0} verticalSpacing={0} style={{ tableLayout: "fixed" }}>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th w={170} px="sm">
+                    Trabajador
+                  </Table.Th>
+                  {days.map((d) => {
+                    const weekend = d.day() === 0 || d.day() === 6;
+                    const iso = d.format("YYYY-MM-DD");
+                    return (
+                      <Table.Th
+                        key={iso}
+                        ta="center"
+                        py={4}
+                        style={{
+                          background: iso === todayIso ? "var(--mantine-color-indigo-0)" : weekend ? "var(--mantine-color-gray-1)" : undefined,
+                        }}
+                      >
+                        <Text size="10px" c="dimmed" lh={1}>
+                          {d.format("dd").charAt(0).toUpperCase()}
+                        </Text>
+                        <Text size="xs" fw={600} lh={1.4}>
+                          {d.date()}
+                        </Text>
+                      </Table.Th>
+                    );
+                  })}
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {employees.map((e) => (
+                  <Table.Tr key={e.id}>
+                    <Table.Td px="sm" py={6}>
+                      <Text size="sm" truncate>
+                        {e.name}
+                      </Text>
+                    </Table.Td>
+                    {days.map((d) => {
+                      const iso = d.format("YYYY-MM-DD");
+                      const a = absenceOn(e.id, iso);
+                      const weekend = d.day() === 0 || d.day() === 6;
+                      return (
+                        <Table.Td
+                          key={iso}
+                          p={2}
+                          style={{ cursor: "pointer", background: weekend ? "var(--mantine-color-gray-0)" : undefined }}
+                          onClick={() =>
+                            setModal(a ? { absence: a, key: Date.now() } : { absence: null, initial: { employeeId: e.id, date: iso }, key: Date.now() })
+                          }
+                        >
+                          {a ? (
+                            <Tooltip label={`${ABSENCE_LABEL[a.kind]}: ${fmtDate(a.startDate)} – ${fmtDate(a.endDate)}`}>
+                              <div
+                                style={{
+                                  height: 24,
+                                  borderRadius: 4,
+                                  background: `var(--mantine-color-${ABSENCE_COLOR[a.kind]}-6)`,
+                                  color: "white",
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                }}
+                              >
+                                {KIND_LETTER[a.kind]}
+                              </div>
+                            </Tooltip>
+                          ) : (
+                            <div style={{ height: 24 }} />
+                          )}
+                        </Table.Td>
+                      );
+                    })}
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        )}
+      </Card>
+
+      <div>
+        <Title order={4} mb="sm">
+          Vacaciones {year}
+        </Title>
+        <SimpleGrid cols={{ base: 2, lg: 3 }}>
+          {summary.map((s) => {
+            const pctUsed = s.allowance > 0 ? (s.used / s.allowance) * 100 : 0;
+            const pctPlanned = s.allowance > 0 ? (s.planned / s.allowance) * 100 : 0;
+            return (
+              <Card key={s.employeeId} withBorder padding="sm">
+                <Group justify="space-between" mb={6}>
+                  <Text size="sm" fw={600}>
+                    {s.name}
+                  </Text>
+                  <Text size="sm" c={s.left < 0 ? "red" : undefined} fw={600}>
+                    {s.left < 0 ? `${-s.left} días de más` : `Quedan ${s.left}`}
+                  </Text>
+                </Group>
+                <Progress.Root size="md">
+                  <Progress.Section value={Math.min(pctUsed, 100)} color="blue" />
+                  <Progress.Section value={Math.min(pctPlanned, 100 - Math.min(pctUsed, 100))} color="blue.3" />
+                </Progress.Root>
+                <Text size="xs" c="dimmed" mt={4}>
+                  {s.used} disfrutados · {s.planned} planificados · {s.allowance} al año
+                </Text>
+              </Card>
+            );
+          })}
+        </SimpleGrid>
+      </div>
+
+      <Modal
+        opened={modal !== null}
+        onClose={() => setModal(null)}
+        title={<Text fw={600} size="lg">{modal?.absence ? "Editar ausencia" : "Nueva ausencia"}</Text>}
+      >
+        {modal && (
+          <AbsenceForm
+            key={modal.key}
+            absence={modal.absence}
+            initial={modal.initial}
+            employees={employees}
+            onCancel={() => setModal(null)}
+            onSaved={() => {
+              notifications.show({ color: "teal", message: "Guardado" });
+              setModal(null);
+              load();
+            }}
+          />
+        )}
+      </Modal>
+    </Stack>
+  );
+}
