@@ -119,9 +119,9 @@ export type PayrollEntry = { employeeId: number,
  */
 costCents: number | null, };
 
-export type TicketInput = { ticketDate: string, vehicleId: number, employeeId: number | null, payment: "efectivo" | "tarjeta", amountCents: number, litersCentis: number | null, station: string | null, invoiceNumber: string | null, withInvoice: boolean, notes: string | null, };
+export type TicketInput = { ticketDate: string, vehicleId: number, employeeId: number | null, payment: "efectivo" | "tarjeta" | "otro", amountCents: number, litersCentis: number | null, station: string | null, invoiceNumber: string | null, withInvoice: boolean, notes: string | null, };
 
-export type Ticket = { id: number, ticketDate: string, vehicleId: number, plate: string, employeeId: number | null, employeeName: string | null, payment: "efectivo" | "tarjeta", amountCents: number, litersCentis: number | null, station: string | null, invoiceNumber: string | null, withInvoice: boolean, hasPhoto: boolean, notes: string | null, createdAt: string, };
+export type Ticket = { id: number, ticketDate: string, vehicleId: number, plate: string, employeeId: number | null, employeeName: string | null, payment: "efectivo" | "tarjeta" | "otro", amountCents: number, litersCentis: number | null, station: string | null, invoiceNumber: string | null, withInvoice: boolean, hasPhoto: boolean, notes: string | null, createdAt: string, };
 
 export type Photo = { mime: string, dataBase64: string, };
 
@@ -129,7 +129,7 @@ export type CashMovementInput = { employeeId: number, movementDate: string, kind
 
 export type CashBalance = { employeeId: number, name: string, active: boolean, givenCents: number, returnedCents: number, 
 /**
- * Tickets pagados en efectivo por el trabajador.
+ * Tickets y gastos (parking, peajes…) pagados con el efectivo por el trabajador.
  */
 spentCents: number, 
 /**
@@ -139,29 +139,41 @@ balanceCents: number, lastDate: string | null, };
 
 export type LedgerEntry = { date: string, 
 /**
- * "entrega", "devolucion" o "ticket".
+ * "entrega", "devolucion", "ticket" (combustible) o "gasto" (otro gasto pagado con el efectivo).
  */
-kind: "entrega" | "devolucion" | "ticket", description: string, 
+kind: "entrega" | "devolucion" | "ticket" | "gasto", description: string, 
 /**
- * Efecto sobre el saldo: + entrega, − ticket, − devolución.
+ * Efecto sobre el saldo: + entrega, − ticket, − gasto, − devolución.
  */
 amountCents: number, 
 /**
  * Saldo después de este apunte.
  */
-balanceCents: number, movementId: number | null, ticketId: number | null, };
+balanceCents: number, movementId: number | null, ticketId: number | null, expenseId: number | null, };
 
 export type VehicleFuel = { vehicleId: number, plate: string, tickets: number, amountCents: number, litersCentis: number, km: number, litersPer100km: number | null, centsPerKm: number | null, };
 
-export type FuelSummary = { tickets: number, totalCents: number, cashCents: number, cardCents: number, litersCentis: number, 
+export type FuelSummary = { tickets: number, totalCents: number, cashCents: number, cardCents: number, 
+/**
+ * Pagado por el jefe u otro medio.
+ */
+otherCents: number, litersCentis: number, 
 /**
  * Precio medio, solo con los tickets que llevan litros.
  */
 avgCentsPerLiter: number | null, withoutInvoice: number, byVehicle: Array<VehicleFuel>, };
 
-export type ExpenseInput = { expenseDate: string, category: "mantenimiento" | "reparacion" | "neumaticos" | "itv" | "peajes" | "parking" | "multas" | "seguros" | "impuestos" | "lavado" | "telefonia" | "gestoria" | "material" | "otros", vehicleId: number | null, employeeId: number | null, amountCents: number, description: string | null, supplier: string | null, invoiceNumber: string | null, withInvoice: boolean, notes: string | null, };
+export type ExpenseInput = { expenseDate: string, category: "mantenimiento" | "reparacion" | "neumaticos" | "itv" | "tacografo" | "adblue" | "peajes" | "parking" | "lavado" | "multas" | "seguros" | "impuestos" | "alquiler_vehiculos" | "danos" | "dietas" | "formacion" | "telefonia" | "suministros" | "alquiler_local" | "gestoria" | "bancos" | "material" | "otros", vehicleId: number | null, employeeId: number | null, 
+/**
+ * Negativo para una devolución o abono.
+ */
+amountCents: number, description: string | null, supplier: string | null, invoiceNumber: string | null, withInvoice: boolean, notes: string | null, 
+/**
+ * Lo pagó el trabajador con el efectivo entregado: descuenta de su saldo.
+ */
+paidWithCash: boolean, };
 
-export type Expense = { id: number, expenseDate: string, category: "mantenimiento" | "reparacion" | "neumaticos" | "itv" | "peajes" | "parking" | "multas" | "seguros" | "impuestos" | "lavado" | "telefonia" | "gestoria" | "material" | "otros", vehicleId: number | null, plate: string | null, employeeId: number | null, employeeName: string | null, amountCents: number, description: string | null, supplier: string | null, invoiceNumber: string | null, withInvoice: boolean, hasPhoto: boolean, notes: string | null, createdAt: string, };
+export type Expense = { id: number, expenseDate: string, category: "mantenimiento" | "reparacion" | "neumaticos" | "itv" | "tacografo" | "adblue" | "peajes" | "parking" | "lavado" | "multas" | "seguros" | "impuestos" | "alquiler_vehiculos" | "danos" | "dietas" | "formacion" | "telefonia" | "suministros" | "alquiler_local" | "gestoria" | "bancos" | "material" | "otros", vehicleId: number | null, plate: string | null, employeeId: number | null, employeeName: string | null, amountCents: number, description: string | null, supplier: string | null, invoiceNumber: string | null, withInvoice: boolean, hasPhoto: boolean, notes: string | null, paidWithCash: boolean, createdAt: string, };
 
 export type TeamInput = { vehicleId: number, driverId: number, helperId: number | null, startDate: string, endDate: string | null, notes: string | null, };
 
@@ -193,7 +205,7 @@ staffEstimated: boolean, totalCents: number, centsPerKm: number | null, };
 
 export type VehicleStat = { vehicleId: number, plate: string, km: number, fuelCents: number, litersCentis: number, expensesCents: number, fixedCents: number, totalCents: number, centsPerKm: number | null, litersPer100km: number | null, };
 
-export type CategoryStat = { category: "mantenimiento" | "reparacion" | "neumaticos" | "itv" | "peajes" | "parking" | "multas" | "seguros" | "impuestos" | "lavado" | "telefonia" | "gestoria" | "material" | "otros", amountCents: number, count: number, };
+export type CategoryStat = { category: "mantenimiento" | "reparacion" | "neumaticos" | "itv" | "tacografo" | "adblue" | "peajes" | "parking" | "lavado" | "multas" | "seguros" | "impuestos" | "alquiler_vehiculos" | "danos" | "dietas" | "formacion" | "telefonia" | "suministros" | "alquiler_local" | "gestoria" | "bancos" | "material" | "otros", amountCents: number, count: number, };
 
 export type EmployeeStat = { employeeId: number, name: string, role: "conductor" | "ayudante" | "oficina" | "otro", costCents: number, costEstimated: boolean, vacationDays: number, sickDays: number, finesCents: number, finesCount: number, };
 

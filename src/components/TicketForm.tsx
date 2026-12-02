@@ -177,8 +177,9 @@ export default function TicketForm({
           <SegmentedControl
             fullWidth
             data={[
-              { value: "efectivo", label: "Efectivo (dinero entregado al trabajador)" },
+              { value: "efectivo", label: "Efectivo entregado al trabajador" },
               { value: "tarjeta", label: "Tarjeta de la empresa" },
+              { value: "otro", label: "Lo pagué yo / otro" },
             ]}
             {...form.getInputProps("payment")}
           />
@@ -186,7 +187,13 @@ export default function TicketForm({
 
         <Select
           label={v.payment === "efectivo" ? "Trabajador que pagó" : "Trabajador (opcional)"}
-          description={v.payment === "efectivo" ? "Se descuenta del efectivo que tiene pendiente" : undefined}
+          description={
+            v.payment === "efectivo"
+              ? "Se descuenta del efectivo que tiene pendiente"
+              : v.payment === "otro"
+                ? "De tu bolsillo, por transferencia, cuenta en la gasolinera… No toca el efectivo de nadie"
+                : undefined
+          }
           data={employees}
           searchable
           selectFirstOptionOnChange

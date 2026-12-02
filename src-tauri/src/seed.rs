@@ -321,6 +321,7 @@ pub fn seed_if_empty(conn: &Connection) -> AppResult<()> {
                 invoice_number: supplier.map(|_| format!("A-{}", 1000 + days_ago)),
                 with_invoice: supplier.is_some(),
                 notes: None,
+                paid_with_cash: false,
             },
         )
         .map(|_| ())
@@ -342,6 +343,43 @@ pub fn seed_if_empty(conn: &Connection) -> AppResult<()> {
     expense(110, "multas", 10_000, Some(5), "Estacionamiento", None, Some(5))?;
     expense(48, "multas", 20_000, Some(1), "Exceso de velocidad A-4", None, Some(1))?;
     expense(10, "material", 15_600, None, "Mantas y cinchas", Some("Bricomart"), None)?;
+    expense(12, "alquiler_vehiculos", 42_000, None, "Furgoneta de sustitución (3 días)", Some("Alquileres Sur"), None)?;
+    expense(26, "danos", 18_000, None, "Reclamación: mesa rayada en una entrega", None, Some(3))?;
+    // Una multa anulada tras recurso: devolución (importe negativo).
+    expense(40, "multas", -10_000, Some(5), "Multa anulada tras recurso", None, Some(5))?;
+    // Parking pagado por un trabajador con el efectivo que se le dio.
+    expenses::create(
+        &bulk,
+        ExpenseInput {
+            expense_date: iso(now - Duration::days(4)),
+            category: "parking".into(),
+            vehicle_id: Some(vehicle_ids[0]),
+            employee_id: Some(employee_ids[0]),
+            amount_cents: 650,
+            description: Some("Parking en el centro para una entrega".into()),
+            supplier: None,
+            invoice_number: None,
+            with_invoice: false,
+            notes: None,
+            paid_with_cash: true,
+        },
+    )?;
+    // Combustible que pagó el jefe de su bolsillo (sin trabajador).
+    fuel::create_ticket(
+        &bulk,
+        TicketInput {
+            ticket_date: iso(now - Duration::days(9)),
+            vehicle_id: vehicle_ids[1],
+            employee_id: None,
+            payment: "otro".into(),
+            amount_cents: 6_000,
+            liters_centis: Some(4_100),
+            station: Some("Cepsa Pinto".into()),
+            invoice_number: None,
+            with_invoice: false,
+            notes: Some("Lo pagué yo".into()),
+        },
+    )?;
 
     bulk.commit()?;
 

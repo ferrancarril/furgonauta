@@ -10,6 +10,7 @@ const KIND = {
   entrega: { label: "Entrega", color: "indigo" },
   devolucion: { label: "Devolución", color: "gray" },
   ticket: { label: "Ticket", color: "orange" },
+  gasto: { label: "Gasto", color: "grape" },
 } as const;
 
 /** Historial de efectivo de un trabajador con el saldo después de cada apunte. */
@@ -49,7 +50,7 @@ export default function CashLedger({ employeeId, onChanged }: { employeeId: numb
       </Table.Thead>
       <Table.Tbody>
         {rows.map((e, i) => (
-          <Table.Tr key={`${e.kind}-${e.movementId ?? e.ticketId}-${i}`}>
+          <Table.Tr key={`${e.kind}-${e.movementId ?? e.ticketId ?? e.expenseId}-${i}`}>
             <Table.Td>
               <Text size="sm">{fmtDate(e.date)}</Text>
             </Table.Td>

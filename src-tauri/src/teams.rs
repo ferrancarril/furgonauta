@@ -160,10 +160,30 @@ pub fn create(conn: &Connection, input: TeamInput) -> AppResult<Team> {
     let day_before = (start - Duration::days(1)).format(DATE_FMT).to_string();
 
     let tx = crate::util::Atomic::begin(conn)?;
+    let helper = t.helper_id.unwrap_or(-1);
+    if let Some(end) = &t.end_date {
+        // Sustitución de unos días (vacaciones, una baja…): los equipos de ese vehículo o esas
+        // personas que empezaron antes y siguen después se parten en dos. Terminan el día anterior
+        // y vuelven solos el día siguiente al fin de la sustitución.
+        let day_after = (parse_date(end, "fin")? + Duration::days(1)).format(DATE_FMT).to_string();
+        let spanning = "start_date < ?1 AND COALESCE(end_date, '9999-12-31') > ?2 \
+                        AND (vehicle_id = ?3 OR driver_id IN (?4, ?5) OR helper_id IN (?4, ?5))";
+        tx.execute(
+            &format!(
+                "INSERT INTO teams (vehicle_id, driver_id, helper_id, start_date, end_date, notes) \
+                 SELECT vehicle_id, driver_id, helper_id, ?6, end_date, notes FROM teams WHERE {spanning}"
+            ),
+            params![t.start_date, end, t.vehicle_id, t.driver_id, helper, day_after],
+        )?;
+        tx.execute(
+            &format!("UPDATE teams SET end_date = ?6 WHERE {spanning}"),
+            params![t.start_date, end, t.vehicle_id, t.driver_id, helper, day_before],
+        )?;
+    }
     tx.execute(
         "UPDATE teams SET end_date = ?1 WHERE end_date IS NULL AND start_date < ?2 \
          AND (vehicle_id = ?3 OR driver_id IN (?4, ?5) OR helper_id IN (?4, ?5))",
-        params![day_before, t.start_date, t.vehicle_id, t.driver_id, t.helper_id.unwrap_or(-1)],
+        params![day_before, t.start_date, t.vehicle_id, t.driver_id, helper],
     )?;
     check_overlaps(&tx, &t, None)?;
     tx.execute(
@@ -246,14 +266,36 @@ mod tests {
         create(&conn, input(v2, b, Some(c), "2026-03-01")).unwrap();
         assert_eq!(get(&conn, t1.id).unwrap().end_date.as_deref(), Some("2026-02-28"));
 
-        // Ana en dos equipos a la vez (por fechas cerradas) no se permite.
-        let mut overlap = input(v2, a, None, "2026-02-01");
-        overlap.end_date = Some("2026-02-10".into());
+        // Un equipo con fechas que empieza antes que otro y se mete en él no se permite.
+        let mut overlap = input(v2, a, None, "2026-02-25");
+        overlap.end_date = Some("2026-03-05".into());
         let err = create(&conn, overlap).unwrap_err();
-        assert!(err.to_string().contains("2222BBB") || err.to_string().contains("Ana"), "{err}");
+        assert!(err.to_string().contains("ya"), "{err}");
 
         assert_eq!(of_vehicle_on(&conn, v1, "2026-02-15").unwrap().unwrap().driver_name, "Ana");
         assert!(of_vehicle_on(&conn, v1, "2026-03-15").unwrap().is_none());
         assert!(create(&conn, input(v1, a, Some(a), "2026-05-01")).is_err());
+    }
+
+    #[test]
+    fn a_dated_team_is_a_substitution_and_the_usual_team_comes_back() {
+        let conn = open_in_memory().unwrap();
+        let v = vehicles::create(&conn, vehicle("1111AAA"), None).unwrap().id;
+        let [ana, luis, marta] = ["Ana", "Luis", "Marta"].map(|n| employees::create(&conn, employee(n)).unwrap().id);
+        create(&conn, input(v, ana, Some(luis), "2026-01-01")).unwrap();
+
+        // Ana se va de vacaciones del 10 al 20 de agosto y la sustituye Marta.
+        let mut cover = input(v, marta, Some(luis), "2026-08-10");
+        cover.end_date = Some("2026-08-20".into());
+        create(&conn, cover).unwrap();
+
+        let driver = |d: &str| of_vehicle_on(&conn, v, d).unwrap().unwrap().driver_name;
+        assert_eq!(driver("2026-08-09"), "Ana");
+        assert_eq!(driver("2026-08-15"), "Marta");
+        assert_eq!(driver("2026-08-21"), "Ana");
+        // El equipo habitual sigue abierto después de la sustitución.
+        let back = of_vehicle_on(&conn, v, "2027-01-01").unwrap().unwrap();
+        assert_eq!((back.start_date.as_str(), back.end_date), ("2026-08-21", None));
+        assert_eq!(list(&conn, true).unwrap().len(), 3);
     }
 }

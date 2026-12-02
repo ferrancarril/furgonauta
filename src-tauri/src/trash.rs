@@ -87,7 +87,11 @@ pub fn restore(conn: &Connection, trash_id: i64) -> AppResult<()> {
         .optional()?
         .ok_or(AppError::NotFound)?;
     let table = checked(&table)?;
-    let cols = columns(conn, table)?;
+    // Solo las columnas que estaban en la fila guardada: si se borró antes de una actualización
+    // que añadió columnas, las nuevas toman su valor por defecto en lugar de NULL.
+    let saved: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&data).map_err(|_| AppError::validation("El registro de la papelera está dañado"))?;
+    let cols: Vec<String> = columns(conn, table)?.into_iter().filter(|c| saved.contains_key(c)).collect();
     let names = cols.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ");
     let values = cols
         .iter()
@@ -170,6 +174,7 @@ mod tests {
                 invoice_number: None,
                 with_invoice: false,
                 notes: None,
+                paid_with_cash: false,
             },
         )
         .unwrap();
@@ -182,6 +187,13 @@ mod tests {
         assert_eq!((back.amount_cents, back.description.as_deref()), (3_550, Some("Peaje AP-7")));
         assert!(list(&conn).unwrap().is_empty());
         assert!(delete(&conn, "vehicles", 1, "x").is_err());
+
+        // Borrado con una versión anterior, sin la columna paid_with_cash: se recupera igual.
+        let t = delete(&conn, "expenses", x.id, "Peaje AP-7").unwrap();
+        conn.execute("UPDATE trash SET data = json_remove(data, '$.paid_with_cash') WHERE id = ?1", [t])
+            .unwrap();
+        restore(&conn, t).unwrap();
+        assert!(!expenses::get(&conn, x.id).unwrap().paid_with_cash);
     }
 
     #[test]

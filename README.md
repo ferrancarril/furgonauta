@@ -13,10 +13,10 @@ cada vehículo y si cada ruta sale rentable.
 | Vehículos: renting/leasing/propio, combustible, bastidor, MMA, compra y financiación (letra y última cuota), seguro, ITV, tacógrafo | ✅ |
 | Kilometraje diario (validación, km/mes, ritmo frente a km contratados) | ✅ |
 | Panel de inicio con avisos pulsables (vencimientos, documentos, copias, nóminas sin apuntar, equipos incompletos) y bienvenida la primera vez | ✅ |
-| Combustible: tickets con foto/PDF, efectivo entregado a trabajadores, consumo por vehículo | ✅ |
-| Gastos generales con factura adjunta; las multas sugieren el conductor de ese día | ✅ |
+| Combustible: tickets con foto/PDF pagados en efectivo (del dinero entregado a un trabajador), con tarjeta o por el jefe; consumo por vehículo | ✅ |
+| Gastos generales con factura adjunta, devoluciones y abonos, y gastos pagados con el efectivo de un trabajador; las multas sugieren el conductor de ese día | ✅ |
 | Trabajadores: contrato, coste, carnets/CAP/tarjeta con avisos, nóminas mensuales | ✅ |
-| Equipos (vehículo + conductor + ayudante, con historial) | ✅ |
+| Equipos (vehículo + conductor + ayudante, con historial y sustituciones de unos días) | ✅ |
 | Vacaciones, bajas y permisos con calendario y saldo anual | ✅ |
 | Análisis: coste mensual por partida, por vehículo, por km, por categoría y por trabajador | ✅ |
 | Histórico de costes: subir una cuota o un sueldo, o dar de baja algo, no reescribe los meses pasados | ✅ |

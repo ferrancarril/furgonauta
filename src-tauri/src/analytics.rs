@@ -52,7 +52,7 @@ pub struct VehicleStat {
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CategoryStat {
-    #[ts(type = "\"mantenimiento\" | \"reparacion\" | \"neumaticos\" | \"itv\" | \"peajes\" | \"parking\" | \"multas\" | \"seguros\" | \"impuestos\" | \"lavado\" | \"telefonia\" | \"gestoria\" | \"material\" | \"otros\"")]
+    #[ts(type = "\"mantenimiento\" | \"reparacion\" | \"neumaticos\" | \"itv\" | \"tacografo\" | \"adblue\" | \"peajes\" | \"parking\" | \"lavado\" | \"multas\" | \"seguros\" | \"impuestos\" | \"alquiler_vehiculos\" | \"danos\" | \"dietas\" | \"formacion\" | \"telefonia\" | \"suministros\" | \"alquiler_local\" | \"gestoria\" | \"bancos\" | \"material\" | \"otros\"")]
     pub category: String,
     pub amount_cents: i64,
     pub count: i64,
@@ -314,7 +314,8 @@ pub fn build(conn: &Connection, from_month: &str, to_month: &str) -> AppResult<A
             }
         }
         let (fines_cents, fines_count): (i64, i64) = conn.query_row(
-            "SELECT COALESCE(SUM(amount_cents), 0), COUNT(*) FROM expenses \
+            // Las multas anuladas (importe negativo) restan del total pero no cuentan como multa.
+            "SELECT COALESCE(SUM(amount_cents), 0), COUNT(*) FILTER (WHERE amount_cents > 0) FROM expenses \
              WHERE category = 'multas' AND employee_id = ?1 AND expense_date BETWEEN ?2 AND ?3",
             params![e.id, from, to],
             |r| Ok((r.get(0)?, r.get(1)?)),
@@ -391,6 +392,7 @@ mod tests {
                 invoice_number: None,
                 with_invoice: false,
                 notes: None,
+                paid_with_cash: false,
             },
         )
         .unwrap();

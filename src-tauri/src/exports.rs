@@ -137,7 +137,14 @@ fn ticket_sheet(tickets: &[fuel::Ticket]) -> Sheet {
                     Cell::Date(t.ticket_date.clone()),
                     Cell::Text(t.plate.clone()),
                     t.employee_name.clone().into(),
-                    Cell::Text(if t.payment == "efectivo" { "Efectivo" } else { "Tarjeta" }.into()),
+                    Cell::Text(
+                        match t.payment.as_str() {
+                            "efectivo" => "Efectivo",
+                            "tarjeta" => "Tarjeta",
+                            _ => "Otro",
+                        }
+                        .into(),
+                    ),
                     t.station.clone().into(),
                     t.liters_centis.map(|l| Cell::Decimal(l as f64 / 100.0)).unwrap_or(Cell::Empty),
                     Cell::Money(t.amount_cents),
@@ -163,6 +170,7 @@ fn expense_sheet(name: &str, items: &[&expenses::Expense]) -> Sheet {
             ("Importe", 12.0),
             ("Nº factura", 16.0),
             ("Con factura", 11.0),
+            ("Pagado con efectivo", 12.0),
             ("Notas", 30.0),
         ],
         rows: items
@@ -170,7 +178,7 @@ fn expense_sheet(name: &str, items: &[&expenses::Expense]) -> Sheet {
             .map(|x| {
                 vec![
                     Cell::Date(x.expense_date.clone()),
-                    Cell::Text(x.category.clone()),
+                    Cell::Text(crate::expenses::category_label(&x.category).into()),
                     x.description.clone().into(),
                     x.supplier.clone().into(),
                     x.plate.clone().into(),
@@ -178,6 +186,7 @@ fn expense_sheet(name: &str, items: &[&expenses::Expense]) -> Sheet {
                     Cell::Money(x.amount_cents),
                     x.invoice_number.clone().into(),
                     Cell::Text(if x.with_invoice { "Sí" } else { "No" }.into()),
+                    Cell::Text(if x.paid_with_cash { "Sí" } else { "No" }.into()),
                     x.notes.clone().into(),
                 ]
             })
@@ -536,7 +545,7 @@ pub fn gestoria_package(
                 let file: Option<String> =
                     conn.query_row("SELECT photo_file FROM expenses WHERE id = ?1", [x.id], |r| r.get(0))?;
                 if let Some(f) = file {
-                    let who = x.supplier.clone().or(x.description.clone()).unwrap_or_else(|| x.category.clone());
+                    let who = x.supplier.clone().or(x.description.clone()).unwrap_or_else(|| crate::expenses::category_label(&x.category).to_string());
                     add(&mut zip, expense_dir, &f, &x.expense_date, &who, x.amount_cents)?;
                 }
             }

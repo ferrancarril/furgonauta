@@ -225,11 +225,21 @@ export default function ExpensesPage({ intent }: { intent?: NavIntent }) {
                     </Table.Td>
                     <Table.Td>
                       <Text size="sm">{x.employeeName ?? "—"}</Text>
+                      {x.paidWithCash && (
+                        <Text size="xs" c="dimmed">
+                          Con el efectivo entregado
+                        </Text>
+                      )}
                     </Table.Td>
                     <Table.Td className="num">
-                      <Text size="sm" fw={600}>
+                      <Text size="sm" fw={600} c={x.amountCents < 0 ? "teal" : undefined}>
                         {fmtEuros(x.amountCents)}
                       </Text>
+                      {x.amountCents < 0 && (
+                        <Text size="xs" c="dimmed">
+                          Devolución
+                        </Text>
+                      )}
                     </Table.Td>
                     <Table.Td>
                       {x.withInvoice ? (

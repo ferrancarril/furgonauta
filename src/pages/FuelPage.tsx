@@ -40,6 +40,7 @@ import AttachmentViewer from "../components/AttachmentViewer";
 import MonthNav from "../components/MonthNav";
 import { confirmAction } from "../lib/confirm";
 import { deleteWithUndo } from "../lib/undo";
+import { PAYMENT_LABEL } from "../lib/labels";
 import {
   capitalize,
   fmtDate,
@@ -171,7 +172,10 @@ export default function FuelPage() {
           <StatTile
             label={`Gasto en ${dayjs(from).format("MMMM")}`}
             value={fmtEuros(summary.totalCents)}
-            hint={`${summary.tickets} tickets · efectivo ${fmtEuros(summary.cashCents)} · tarjeta ${fmtEuros(summary.cardCents)}`}
+            hint={
+              `${summary.tickets} tickets · efectivo ${fmtEuros(summary.cashCents)} · tarjeta ${fmtEuros(summary.cardCents)}` +
+              (summary.otherCents > 0 ? ` · otros ${fmtEuros(summary.otherCents)}` : "")
+            }
           />
           <StatTile label="Litros" value={fmtLiters(summary.litersCentis)} />
           <StatTile label="Precio medio" value={fmtPricePerLiter(summary.avgCentsPerLiter)} hint="Solo tickets con litros" />
@@ -244,7 +248,7 @@ export default function FuelPage() {
                         <Table.Td>
                           <Text size="sm">{t.employeeName ?? "—"}</Text>
                           <Text size="xs" c="dimmed">
-                            {t.payment === "efectivo" ? "Efectivo" : "Tarjeta"}
+                            {t.payment === "otro" ? "Lo pagué yo / otro" : PAYMENT_LABEL[t.payment]}
                           </Text>
                         </Table.Td>
                         <Table.Td>

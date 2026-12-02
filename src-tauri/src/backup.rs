@@ -388,6 +388,7 @@ mod tests {
                 invoice_number: None,
                 with_invoice: false,
                 notes: None,
+                paid_with_cash: false,
             },
         )
         .unwrap();

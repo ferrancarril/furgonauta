@@ -114,7 +114,7 @@ const TICKETS: &[Col] = &[
     col("plate", "Matrícula", true, "1234 BCD", "Tiene que estar ya dado de alta"),
     col("amount", "Importe", true, "45,30", "En euros, IVA incluido"),
     col("liters", "Litros", false, "31,20", ""),
-    col("payment", "Forma de pago", false, "Efectivo", "Efectivo o Tarjeta (si no se indica: efectivo)"),
+    col("payment", "Forma de pago", false, "Efectivo", "Efectivo (del dinero entregado a un trabajador), Tarjeta u Otro (lo pagaste tú, transferencia…). Si no se indica: efectivo"),
     col("employee", "Trabajador", false, "Antonio Ruiz", "Quién pagó; obligatorio si fue en efectivo"),
     col("station", "Gasolinera", false, "Repsol Getafe", ""),
     col("invoice", "Nº factura", false, "", ""),
@@ -123,13 +123,14 @@ const TICKETS: &[Col] = &[
 
 const EXPENSES: &[Col] = &[
     col("date", "Fecha", true, "10/11/2026", ""),
-    col("category", "Categoría", true, "Reparación", "Mantenimiento, Reparación, Neumáticos, ITV, Peajes, Parking, Multas, Seguros, Impuestos, Lavado, Teléfono, Gestoría, Material u Otros"),
-    col("amount", "Importe", true, "1480,00", "En euros, IVA incluido"),
+    col("category", "Categoría", true, "Reparación", "Mantenimiento, Reparación, Neumáticos, ITV, Tacógrafo, AdBlue, Peajes, Parking, Lavado, Multas, Seguros, Impuestos, Alquiler de vehículos, Daños y reclamaciones, Dietas, Formación, Teléfono, Suministros, Alquiler de nave, Gestoría, Bancos, Material u Otros"),
+    col("amount", "Importe", true, "1480,00", "En euros, IVA incluido. En negativo si es una devolución o un abono"),
     col("description", "Concepto", false, "Embrague", ""),
     col("plate", "Matrícula", false, "1234 BCD", "Vacío si es un gasto general"),
     col("employee", "Trabajador", false, "", "Por ejemplo, el conductor de una multa"),
     col("supplier", "Proveedor", false, "Talleres Martín", ""),
     col("invoice", "Nº factura", false, "A-1020", ""),
+    col("cash", "Pagado con efectivo", false, "No", "Sí si lo pagó el trabajador con el efectivo que se le entregó"),
     col("notes", "Notas", false, "", ""),
 ];
 
@@ -391,25 +392,34 @@ const CONTRACTS: &[(&str, &str)] = &[
     ("Autónomo", "autonomo"),
     ("Otro", "otro"),
 ];
-const PAYMENTS: &[(&str, &str)] = &[("Efectivo", "efectivo"), ("Tarjeta", "tarjeta")];
-const CATEGORIES: &[(&str, &str)] = &[
-    ("Mantenimiento", "mantenimiento"),
-    ("Reparación", "reparacion"),
-    ("Neumáticos", "neumaticos"),
-    ("ITV", "itv"),
-    ("Peajes", "peajes"),
-    ("Parking", "parking"),
-    ("Multas", "multas"),
-    ("Multa", "multas"),
-    ("Seguros", "seguros"),
-    ("Impuestos", "impuestos"),
-    ("Lavado", "lavado"),
-    ("Teléfono", "telefonia"),
-    ("Telefonía", "telefonia"),
-    ("Gestoría", "gestoria"),
-    ("Material", "material"),
-    ("Otros", "otros"),
+const PAYMENTS: &[(&str, &str)] = &[
+    ("Efectivo", "efectivo"),
+    ("Tarjeta", "tarjeta"),
+    ("Otro", "otro"),
+    ("Transferencia", "otro"),
+    ("Pagado por mí", "otro"),
 ];
+const YES_NO: &[(&str, &str)] = &[("Sí", "1"), ("X", "1"), ("No", "0")];
+
+/// Nombres de categoría que se aceptan: los de la app y algunas formas cortas habituales.
+fn category_options() -> Vec<(&'static str, &'static str)> {
+    let aliases = [
+        ("Multa", "multas"),
+        ("Seguros", "seguros"),
+        ("Telefonía", "telefonia"),
+        ("Impuestos", "impuestos"),
+        ("AdBlue", "adblue"),
+        ("Alquiler de vehículo", "alquiler_vehiculos"),
+        ("Daños", "danos"),
+        ("Dietas", "dietas"),
+        ("Suministros", "suministros"),
+        ("Alquiler de nave", "alquiler_local"),
+        ("Alquiler de local", "alquiler_local"),
+        ("Bancos", "bancos"),
+        ("Material", "material"),
+    ];
+    expenses::CATEGORIES.iter().map(|(code, label)| (*label, *code)).chain(aliases).collect()
+}
 
 /// Importa una fila y devuelve un resumen legible.
 fn import_row(conn: &Connection, kind: &str, row: &Row) -> AppResult<String> {
@@ -512,7 +522,7 @@ fn import_row(conn: &Connection, kind: &str, row: &Row) -> AppResult<String> {
                 conn,
                 ExpenseInput {
                     expense_date: day,
-                    category: choice(row, "category", "Categoría", CATEGORIES, None)?
+                    category: choice(row, "category", "Categoría", &category_options(), None)?
                         .ok_or_else(|| AppError::validation("Falta «Categoría»"))?,
                     vehicle_id: vehicle,
                     employee_id: employee,
@@ -522,9 +532,10 @@ fn import_row(conn: &Connection, kind: &str, row: &Row) -> AppResult<String> {
                     invoice_number: text(row, "invoice"),
                     with_invoice: false,
                     notes: text(row, "notes"),
+                    paid_with_cash: choice(row, "cash", "Pagado con efectivo", YES_NO, Some("0"))?.as_deref() == Some("1"),
                 },
             )?;
-            let what = x.description.clone().unwrap_or(x.category.clone());
+            let what = x.description.clone().unwrap_or_else(|| expenses::category_label(&x.category).to_string());
             Ok(format!("{what} · {} · {}", crate::util::fmt_date(&x.expense_date), crate::util::fmt_euros(x.amount_cents)))
         }
         _ => Err(AppError::validation("Tipo de importación no válido")),

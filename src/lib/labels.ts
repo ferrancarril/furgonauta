@@ -1,4 +1,4 @@
-import type { AbsenceKind, ContractType, ExpenseCategory, FuelType, Role } from "../api";
+import type { AbsenceKind, ContractType, ExpenseCategory, FuelType, Payment, Role } from "../api";
 
 export const FUEL_LABEL: Record<FuelType, string> = {
   diesel: "Diésel",
@@ -10,27 +10,46 @@ export const FUEL_LABEL: Record<FuelType, string> = {
   otro: "Otro",
 };
 
+/** Mismos nombres y orden que `expenses::CATEGORIES` en Rust (Excel e importación). */
 export const CATEGORY_LABEL: Record<ExpenseCategory, string> = {
   mantenimiento: "Mantenimiento",
   reparacion: "Reparación",
   neumaticos: "Neumáticos",
   itv: "ITV",
+  tacografo: "Tacógrafo",
+  adblue: "AdBlue y aditivos",
   peajes: "Peajes",
   parking: "Parking",
+  lavado: "Lavado",
   multas: "Multas",
   seguros: "Seguros (otros)",
   impuestos: "Impuestos y tasas",
-  lavado: "Lavado",
+  alquiler_vehiculos: "Alquiler de vehículos",
+  danos: "Daños y reclamaciones",
+  dietas: "Dietas y comidas",
+  formacion: "Formación",
   telefonia: "Teléfono",
+  suministros: "Luz, agua y suministros",
+  alquiler_local: "Alquiler de nave o local",
   gestoria: "Gestoría",
+  bancos: "Bancos y comisiones",
   material: "Material y herramientas",
   otros: "Otros",
 };
 
 /** Categorías que normalmente van asociadas a un vehículo. */
 export const VEHICLE_CATEGORIES: ExpenseCategory[] = [
-  "mantenimiento", "reparacion", "neumaticos", "itv", "peajes", "parking", "multas", "lavado",
+  "mantenimiento", "reparacion", "neumaticos", "itv", "tacografo", "adblue", "peajes", "parking", "multas", "lavado",
 ];
+
+/** Categorías que un trabajador suele pagar con el efectivo que se le entrega. */
+export const CASH_CATEGORIES: ExpenseCategory[] = ["peajes", "parking", "lavado", "dietas", "adblue", "material", "otros"];
+
+export const PAYMENT_LABEL: Record<Payment, string> = {
+  efectivo: "Efectivo",
+  tarjeta: "Tarjeta",
+  otro: "Otro",
+};
 
 export const CATEGORY_OPTIONS = (Object.keys(CATEGORY_LABEL) as ExpenseCategory[]).map((value) => ({
   value,

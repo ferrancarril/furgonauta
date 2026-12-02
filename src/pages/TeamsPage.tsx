@@ -112,7 +112,13 @@ function TeamForm({
         </SimpleGrid>
         <SimpleGrid cols={2}>
           <DateInput label="Desde" valueFormat="DD/MM/YYYY" required {...form.getInputProps("startDate")} />
-          <DateInput label="Hasta" description="Vacío si sigue vigente" valueFormat="DD/MM/YYYY" clearable {...form.getInputProps("endDate")} />
+          <DateInput
+            label="Hasta"
+            description={team ? "Vacío si sigue vigente" : "Vacío si sigue vigente. Con fecha es una sustitución: el equipo de siempre vuelve al día siguiente"}
+            valueFormat="DD/MM/YYYY"
+            clearable
+            {...form.getInputProps("endDate")}
+          />
         </SimpleGrid>
         <TextInput label="Notas" {...form.getInputProps("notes")} />
         {!team && (

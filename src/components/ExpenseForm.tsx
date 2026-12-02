@@ -36,6 +36,9 @@ interface FormValues {
   invoiceNumber: string;
   withInvoice: boolean;
   notes: string;
+  /** Devolución o abono: se guarda en negativo. */
+  isRefund: boolean;
+  paidWithCash: boolean;
 }
 
 export interface ExpenseDefaults {
@@ -73,17 +76,20 @@ export default function ExpenseForm({
       category: expense?.category ?? defaults?.category ?? null,
       vehicleId: expense?.vehicleId != null ? String(expense.vehicleId) : null,
       employeeId: expense?.employeeId != null ? String(expense.employeeId) : null,
-      amount: expense ? expense.amountCents / 100 : "",
+      amount: expense ? Math.abs(expense.amountCents) / 100 : "",
       description: expense?.description ?? "",
       supplier: expense?.supplier ?? "",
       invoiceNumber: expense?.invoiceNumber ?? "",
       withInvoice: expense?.withInvoice ?? false,
       notes: expense?.notes ?? "",
+      isRefund: (expense?.amountCents ?? 0) < 0,
+      paidWithCash: expense?.paidWithCash ?? false,
     },
     validate: {
       expenseDate: (v) => (v ? null : "Indica la fecha"),
       category: (v) => (v ? null : "Elige la categoría"),
       amount: (v) => (v === "" || Number(v) <= 0 ? "Indica el importe" : null),
+      employeeId: (v, values) => (values.paidWithCash && !values.isRefund && !v ? "¿Quién lo pagó?" : null),
     },
   });
   const v = form.values;
@@ -110,12 +116,13 @@ export default function ExpenseForm({
       category: values.category!,
       vehicleId: values.vehicleId ? Number(values.vehicleId) : null,
       employeeId: values.employeeId ? Number(values.employeeId) : null,
-      amountCents: Math.round(Number(values.amount) * 100),
+      amountCents: (values.isRefund ? -1 : 1) * Math.round(Number(values.amount) * 100),
       description: values.description || null,
       supplier: values.supplier || null,
       invoiceNumber: values.invoiceNumber || null,
       withInvoice: values.withInvoice,
       notes: values.notes || null,
+      paidWithCash: values.paidWithCash && !values.isRefund,
     };
     try {
       const saved = savedId != null ? await api.updateExpense(savedId, input) : await api.createExpense(input);
@@ -158,7 +165,7 @@ export default function ExpenseForm({
             {...form.getInputProps("category")}
           />
           <NumberInput
-            label="Importe total"
+            label={v.isRefund ? "Importe devuelto" : "Importe total"}
             description="IVA incluido"
             required
             thousandSeparator="."
@@ -189,8 +196,17 @@ export default function ExpenseForm({
             {...form.getInputProps("vehicleId")}
           />
           <Select
-            label={isFine ? "Conductor responsable" : "Trabajador (opcional)"}
-            description={isFine ? "Quién conducía cuando se puso la multa" : " "}
+            label={
+              v.paidWithCash && !v.isRefund ? "Trabajador que lo pagó" : isFine ? "Conductor responsable" : "Trabajador (opcional)"
+            }
+            description={
+              v.paidWithCash && !v.isRefund
+                ? "Se descuenta del efectivo que tiene pendiente"
+                : isFine
+                  ? "Quién conducía cuando se puso la multa"
+                  : " "
+            }
+            required={v.paidWithCash && !v.isRefund}
             data={employees}
             searchable
             selectFirstOptionOnChange
@@ -212,7 +228,18 @@ export default function ExpenseForm({
           <Autocomplete label="Proveedor" placeholder="Taller, gestoría…" data={suppliers} {...form.getInputProps("supplier")} />
           <TextInput label="Nº de factura" {...form.getInputProps("invoiceNumber")} />
         </SimpleGrid>
-        <Checkbox label="Tiene factura" {...form.getInputProps("withInvoice", { type: "checkbox" })} />
+        <Group gap="xl">
+          <Checkbox label="Tiene factura" {...form.getInputProps("withInvoice", { type: "checkbox" })} />
+          <Checkbox
+            label="Lo pagó un trabajador con el efectivo entregado"
+            disabled={v.isRefund}
+            {...form.getInputProps("paidWithCash", { type: "checkbox" })}
+          />
+          <Checkbox
+            label="Es una devolución o abono (resta)"
+            {...form.getInputProps("isRefund", { type: "checkbox" })}
+          />
+        </Group>
 
         <FileInput
           label={expense?.hasPhoto ? "Sustituir foto o PDF" : "Foto o PDF de la factura"}

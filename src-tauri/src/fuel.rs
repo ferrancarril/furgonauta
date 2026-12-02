@@ -12,7 +12,9 @@ use crate::error::{AppError, AppResult};
 use crate::odometer;
 use crate::util::{clean, exists, fmt_date, fmt_euros, not_in_future, parse_date};
 
-pub const PAYMENTS: &[&str] = &["efectivo", "tarjeta"];
+/// efectivo: con el dinero entregado a un trabajador · tarjeta: de la empresa · otro: lo pagó el
+/// jefe, por transferencia, cuenta en la gasolinera… (no hace falta trabajador).
+pub const PAYMENTS: &[&str] = &["efectivo", "tarjeta", "otro"];
 pub const CASH_KINDS: &[&str] = &["entrega", "devolucion"];
 
 /// Fuera de este rango de €/l casi seguro que hay un error al teclear importe o litros.
@@ -29,7 +31,7 @@ pub struct TicketInput {
     pub ticket_date: String,
     pub vehicle_id: i64,
     pub employee_id: Option<i64>,
-    #[ts(type = "\"efectivo\" | \"tarjeta\"")]
+    #[ts(type = "\"efectivo\" | \"tarjeta\" | \"otro\"")]
     pub payment: String,
     pub amount_cents: i64,
     pub liters_centis: Option<i64>,
@@ -48,7 +50,7 @@ pub struct Ticket {
     pub plate: String,
     pub employee_id: Option<i64>,
     pub employee_name: Option<String>,
-    #[ts(type = "\"efectivo\" | \"tarjeta\"")]
+    #[ts(type = "\"efectivo\" | \"tarjeta\" | \"otro\"")]
     pub payment: String,
     pub amount_cents: i64,
     pub liters_centis: Option<i64>,
@@ -223,7 +225,7 @@ pub struct CashBalance {
     pub active: bool,
     pub given_cents: i64,
     pub returned_cents: i64,
-    /// Tickets pagados en efectivo por el trabajador.
+    /// Tickets y gastos (parking, peajes…) pagados con el efectivo por el trabajador.
     pub spent_cents: i64,
     /// Pendiente de justificar o devolver. Negativo: la empresa le debe dinero.
     pub balance_cents: i64,
@@ -234,16 +236,17 @@ pub struct CashBalance {
 #[serde(rename_all = "camelCase")]
 pub struct LedgerEntry {
     pub date: String,
-    /// "entrega", "devolucion" o "ticket".
-    #[ts(type = "\"entrega\" | \"devolucion\" | \"ticket\"")]
+    /// "entrega", "devolucion", "ticket" (combustible) o "gasto" (otro gasto pagado con el efectivo).
+    #[ts(type = "\"entrega\" | \"devolucion\" | \"ticket\" | \"gasto\"")]
     pub kind: &'static str,
     pub description: String,
-    /// Efecto sobre el saldo: + entrega, − ticket, − devolución.
+    /// Efecto sobre el saldo: + entrega, − ticket, − gasto, − devolución.
     pub amount_cents: i64,
     /// Saldo después de este apunte.
     pub balance_cents: i64,
     pub movement_id: Option<i64>,
     pub ticket_id: Option<i64>,
+    pub expense_id: Option<i64>,
 }
 
 pub fn create_cash_movement(conn: &Connection, input: CashMovementInput) -> AppResult<i64> {
@@ -290,11 +293,15 @@ pub fn cash_balances(conn: &Connection) -> AppResult<Vec<CashBalance>> {
            COALESCE((SELECT SUM(amount_cents) FROM cash_movements \
                      WHERE employee_id = e.id AND kind = 'devolucion'), 0), \
            COALESCE((SELECT SUM(amount_cents) FROM fuel_tickets \
-                     WHERE employee_id = e.id AND payment = 'efectivo'), 0), \
+                     WHERE employee_id = e.id AND payment = 'efectivo'), 0) \
+           + COALESCE((SELECT SUM(amount_cents) FROM expenses \
+                     WHERE employee_id = e.id AND paid_with_cash = 1), 0), \
            (SELECT MAX(d) FROM ( \
               SELECT movement_date AS d FROM cash_movements WHERE employee_id = e.id \
               UNION ALL \
-              SELECT ticket_date FROM fuel_tickets WHERE employee_id = e.id AND payment = 'efectivo')) \
+              SELECT ticket_date FROM fuel_tickets WHERE employee_id = e.id AND payment = 'efectivo' \
+              UNION ALL \
+              SELECT expense_date FROM expenses WHERE employee_id = e.id AND paid_with_cash = 1)) \
          FROM employees e ORDER BY e.name COLLATE NOCASE",
     )?;
     let rows = stmt
@@ -356,6 +363,7 @@ pub fn employee_ledger(conn: &Connection, employee_id: i64) -> AppResult<Vec<Led
                 balance_cents: 0,
                 movement_id: Some(id),
                 ticket_id: None,
+                expense_id: None,
             },
         ));
     }
@@ -392,6 +400,45 @@ pub fn employee_ledger(conn: &Connection, employee_id: i64) -> AppResult<Vec<Led
                 balance_cents: 0,
                 movement_id: None,
                 ticket_id: Some(id),
+                expense_id: None,
+            },
+        ));
+    }
+
+    // Otros gastos (parking, peajes, comidas…) pagados con el efectivo entregado.
+    let mut stmt = conn.prepare(
+        "SELECT id, expense_date, amount_cents, category, description, created_at FROM expenses \
+         WHERE employee_id = ?1 AND paid_with_cash = 1",
+    )?;
+    let expenses = stmt.query_map([employee_id], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, Option<String>>(4)?,
+            r.get::<_, String>(5)?,
+        ))
+    })?;
+    for x in expenses {
+        let (id, date, amount, category, description, created) = x?;
+        let label = crate::expenses::category_label(&category);
+        let description = match description {
+            Some(d) => format!("{label} · {d}"),
+            None => label.to_string(),
+        };
+        entries.push((
+            date.clone(),
+            created,
+            LedgerEntry {
+                date,
+                kind: "gasto",
+                description,
+                amount_cents: -amount,
+                balance_cents: 0,
+                movement_id: None,
+                ticket_id: None,
+                expense_id: Some(id),
             },
         ));
     }
@@ -434,6 +481,8 @@ pub struct FuelSummary {
     pub total_cents: i64,
     pub cash_cents: i64,
     pub card_cents: i64,
+    /// Pagado por el jefe u otro medio.
+    pub other_cents: i64,
     pub liters_centis: i64,
     /// Precio medio, solo con los tickets que llevan litros.
     pub avg_cents_per_liter: Option<i64>,
@@ -444,18 +493,19 @@ pub struct FuelSummary {
 pub fn summary(conn: &Connection, from: &str, to: &str) -> AppResult<FuelSummary> {
     let (from_d, to_d): (NaiveDate, NaiveDate) = (parse_date(from, "desde")?, parse_date(to, "hasta")?);
 
-    let (tickets, total, cash, card, liters, priced_amount, without_invoice): (i64, i64, i64, i64, i64, i64, i64) =
-        conn.query_row(
-            "SELECT COUNT(*), COALESCE(SUM(amount_cents), 0), \
-               COALESCE(SUM(CASE WHEN payment = 'efectivo' THEN amount_cents END), 0), \
-               COALESCE(SUM(CASE WHEN payment = 'tarjeta' THEN amount_cents END), 0), \
-               COALESCE(SUM(liters_centis), 0), \
-               COALESCE(SUM(CASE WHEN liters_centis IS NOT NULL THEN amount_cents END), 0), \
-               COUNT(*) FILTER (WHERE with_invoice = 0) \
-             FROM fuel_tickets WHERE ticket_date BETWEEN ?1 AND ?2",
-            [from, to],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
-        )?;
+    type Totals = (i64, i64, i64, i64, i64, i64, i64, i64);
+    let (tickets, total, cash, card, other, liters, priced_amount, without_invoice): Totals = conn.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(amount_cents), 0), \
+           COALESCE(SUM(CASE WHEN payment = 'efectivo' THEN amount_cents END), 0), \
+           COALESCE(SUM(CASE WHEN payment = 'tarjeta' THEN amount_cents END), 0), \
+           COALESCE(SUM(CASE WHEN payment = 'otro' THEN amount_cents END), 0), \
+           COALESCE(SUM(liters_centis), 0), \
+           COALESCE(SUM(CASE WHEN liters_centis IS NOT NULL THEN amount_cents END), 0), \
+           COUNT(*) FILTER (WHERE with_invoice = 0) \
+         FROM fuel_tickets WHERE ticket_date BETWEEN ?1 AND ?2",
+        [from, to],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)),
+    )?;
 
     let mut stmt = conn.prepare(
         "SELECT v.id, v.plate, COUNT(t.id), COALESCE(SUM(t.amount_cents), 0), \
@@ -494,6 +544,7 @@ pub fn summary(conn: &Connection, from: &str, to: &str) -> AppResult<FuelSummary
         total_cents: total,
         cash_cents: cash,
         card_cents: card,
+        other_cents: other,
         liters_centis: liters,
         avg_cents_per_liter: (liters > 0).then(|| priced_amount * 100 / liters),
         without_invoice,
@@ -563,10 +614,22 @@ mod tests {
         let err = create_ticket(&f.conn, ticket(&f, "2026-11-02", "efectivo", 5_000, Some(300))).unwrap_err();
         assert!(err.to_string().contains("€/litro"), "{err}");
 
-        // Con tarjeta no hace falta trabajador.
-        let mut input = ticket(&f, "2026-11-02", "tarjeta", 5_000, Some(3_100));
-        input.employee_id = None;
-        assert!(create_ticket(&f.conn, input).is_ok());
+        // Con tarjeta, o si lo pagó el jefe u otro medio, no hace falta trabajador.
+        for payment in ["tarjeta", "otro"] {
+            let mut input = ticket(&f, "2026-11-02", payment, 5_000, Some(3_100));
+            input.employee_id = None;
+            assert!(create_ticket(&f.conn, input).is_ok(), "{payment}");
+        }
+        assert!(create_ticket(&f.conn, ticket(&f, "2026-11-02", "bizum", 5_000, None)).is_err());
+    }
+
+    #[test]
+    fn other_payments_are_counted_apart_and_dont_touch_cash() {
+        let f = fixture();
+        create_ticket(&f.conn, ticket(&f, "2026-11-05", "otro", 7_000, None)).unwrap();
+        let s = summary(&f.conn, "2026-11-01", "2026-11-30").unwrap();
+        assert_eq!((s.total_cents, s.cash_cents, s.card_cents, s.other_cents), (7_000, 0, 0, 7_000));
+        assert_eq!(cash_balances(&f.conn).unwrap()[0].spent_cents, 0);
     }
 
     #[test]
@@ -599,6 +662,31 @@ mod tests {
             vec![("devolucion", -470, 0), ("ticket", -4_530, 470), ("entrega", 5_000, 5_000)]
         );
         assert_eq!(cash_balances(&f.conn).unwrap()[0].balance_cents, 0);
+
+        // Un parking pagado con el efectivo entregado también descuenta y sale en sus apuntes.
+        create_cash_movement(&f.conn, cash(&f, "2026-11-04", "entrega", 2_000)).unwrap();
+        let parking = crate::expenses::create(
+            &f.conn,
+            crate::expenses::ExpenseInput {
+                expense_date: "2026-11-05".into(),
+                category: "parking".into(),
+                vehicle_id: None,
+                employee_id: Some(f.employee_id),
+                amount_cents: 600,
+                description: Some("Centro".into()),
+                supplier: None,
+                invoice_number: None,
+                with_invoice: false,
+                notes: None,
+                paid_with_cash: true,
+            },
+        )
+        .unwrap();
+        let b = &cash_balances(&f.conn).unwrap()[0];
+        assert_eq!((b.spent_cents, b.balance_cents, b.last_date.as_deref()), (5_130, 1_400, Some("2026-11-05")));
+        let last = &employee_ledger(&f.conn, f.employee_id).unwrap()[0];
+        assert_eq!((last.kind, last.amount_cents, last.expense_id), ("gasto", -600, Some(parking.id)));
+        assert_eq!(last.description, "Parking · Centro");
     }
 
     #[test]

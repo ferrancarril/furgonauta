@@ -105,7 +105,13 @@ export default function EmployeeForm({
 
         <Divider label="Contrato" labelPosition="left" mt="xs" />
         <SimpleGrid cols={3} style={{ alignItems: "end" }}>
-          <Select label="Puesto" data={toOptions(ROLE_LABEL)} allowDeselect={false} {...form.getInputProps("role")} />
+          <Select
+            label="Puesto"
+            description="Si te apuntas tú (porque a veces conduces), usa «Otro» y deja el coste vacío"
+            data={toOptions(ROLE_LABEL)}
+            allowDeselect={false}
+            {...form.getInputProps("role")}
+          />
           <Select label="Tipo de contrato" data={toOptions(CONTRACT_LABEL)} clearable {...form.getInputProps("contractType")} />
           <NumberInput
             label="Coste empresa al mes"
