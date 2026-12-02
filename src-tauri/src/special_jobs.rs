@@ -217,7 +217,8 @@ fn validate(conn: &Connection, input: SpecialJobInput, except_id: Option<i64>) -
             .optional()?;
         if let Some((kind, s, e)) = absence {
             return Err(AppError::validation(format!(
-                "{name} tiene {kind} del {} al {}",
+                "{name} tiene {} del {} al {}",
+                crate::absences::kind_label(&kind).to_lowercase(),
                 fmt_date(&s),
                 fmt_date(&e)
             )));
@@ -355,7 +356,7 @@ mod tests {
         let ana = employees::create(&conn, employee("Ana")).unwrap().id;
         absences::create(
             &conn,
-            AbsenceInput { employee_id: ana, kind: "vacaciones".into(), start_date: "2026-08-01".into(), end_date: "2026-08-15".into(), notes: None },
+            AbsenceInput { employee_id: ana, kind: "vacaciones".into(), start_date: "2026-08-01".into(), end_date: "2026-08-15".into(), notes: None, reason: None },
         )
         .unwrap();
         let err = create(&conn, job("Feria", "2026-08-14", "2026-08-20", vec![], vec![ana])).unwrap_err();

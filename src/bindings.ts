@@ -91,11 +91,19 @@ professionalDriver: boolean, capExpiry: string | null, tachographCardExpiry: str
  */
 workDays: string, 
 /**
+ * Cómo se cuentan sus vacaciones: "naturales", "laborables" o None (como la empresa).
+ */
+vacationCounting: "naturales" | "laborables" | null, 
+/**
+ * Días de asuntos propios al año que le da el convenio.
+ */
+personalDaysPerYear: number, 
+/**
  * Si cambia el coste mensual, desde qué fecha vale (por defecto, hoy).
  */
 costsFrom?: string | null, };
 
-export type Employee = { id: number, name: string, dni: string | null, phone: string | null, notes: string | null, role: "conductor" | "ayudante" | "oficina" | "otro", contractType: ("indefinido" | "temporal" | "fijo_discontinuo" | "autonomo" | "otro") | null, hireDate: string | null, contractEnd: string | null, monthlyCostCents: number | null, vacationDaysPerYear: number, licenseTypes: string | null, licenseExpiry: string | null, professionalDriver: boolean, capExpiry: string | null, tachographCardExpiry: string | null, workDays: string, active: boolean, 
+export type Employee = { id: number, name: string, dni: string | null, phone: string | null, notes: string | null, role: "conductor" | "ayudante" | "oficina" | "otro", contractType: ("indefinido" | "temporal" | "fijo_discontinuo" | "autonomo" | "otro") | null, hireDate: string | null, contractEnd: string | null, monthlyCostCents: number | null, vacationDaysPerYear: number, licenseTypes: string | null, licenseExpiry: string | null, professionalDriver: boolean, capExpiry: string | null, tachographCardExpiry: string | null, workDays: string, vacationCounting: "naturales" | "laborables" | null, personalDaysPerYear: number, active: boolean, 
 /**
  * Día en que dejó la empresa (si está archivado).
  */
@@ -117,7 +125,7 @@ vacationDaysLeft: number,
 /**
  * Ausencia de hoy ("vacaciones", "baja"…), si la hay.
  */
-absentToday: ("vacaciones" | "baja" | "permiso" | "otro") | null, id: number, name: string, dni: string | null, phone: string | null, notes: string | null, role: "conductor" | "ayudante" | "oficina" | "otro", contractType: ("indefinido" | "temporal" | "fijo_discontinuo" | "autonomo" | "otro") | null, hireDate: string | null, contractEnd: string | null, monthlyCostCents: number | null, vacationDaysPerYear: number, licenseTypes: string | null, licenseExpiry: string | null, professionalDriver: boolean, capExpiry: string | null, tachographCardExpiry: string | null, workDays: string, active: boolean, 
+absentToday: ("vacaciones" | "asuntos_propios" | "permiso" | "baja" | "nacimiento" | "no_retribuido" | "otro") | null, id: number, name: string, dni: string | null, phone: string | null, notes: string | null, role: "conductor" | "ayudante" | "oficina" | "otro", contractType: ("indefinido" | "temporal" | "fijo_discontinuo" | "autonomo" | "otro") | null, hireDate: string | null, contractEnd: string | null, monthlyCostCents: number | null, vacationDaysPerYear: number, licenseTypes: string | null, licenseExpiry: string | null, professionalDriver: boolean, capExpiry: string | null, tachographCardExpiry: string | null, workDays: string, vacationCounting: "naturales" | "laborables" | null, personalDaysPerYear: number, active: boolean, 
 /**
  * Día en que dejó la empresa (si está archivado).
  */
@@ -199,9 +207,13 @@ export type TeamInput = { vehicleId: number, driverId: number, helperId: number 
 
 export type Team = { id: number, vehicleId: number, plate: string, driverId: number, driverName: string, helperId: number | null, helperName: string | null, startDate: string, endDate: string | null, notes: string | null, };
 
-export type AbsenceInput = { employeeId: number, kind: "vacaciones" | "baja" | "permiso" | "otro", startDate: string, endDate: string, notes: string | null, };
+export type AbsenceInput = { employeeId: number, kind: "vacaciones" | "asuntos_propios" | "permiso" | "baja" | "nacimiento" | "no_retribuido" | "otro", 
+/**
+ * Motivo: p. ej. «Fallecimiento de familiar» en un permiso o «Accidente de trabajo» en una baja.
+ */
+reason: string | null, startDate: string, endDate: string, notes: string | null, };
 
-export type Absence = { id: number, employeeId: number, employeeName: string, kind: "vacaciones" | "baja" | "permiso" | "otro", startDate: string, endDate: string, 
+export type Absence = { id: number, employeeId: number, employeeName: string, kind: "vacaciones" | "asuntos_propios" | "permiso" | "baja" | "nacimiento" | "no_retribuido" | "otro", reason: string | null, startDate: string, endDate: string, 
 /**
  * Días naturales.
  */
@@ -221,9 +233,17 @@ used: number,
  */
 planned: number, left: number, 
 /**
- * En qué se cuentan: "naturales" o "laborables".
+ * En qué se cuentan sus vacaciones: "naturales" o "laborables".
  */
-unit: "naturales" | "laborables", };
+unit: "naturales" | "laborables", 
+/**
+ * Días de asuntos propios al año según el convenio (0 si no tiene).
+ */
+personalAllowance: number, 
+/**
+ * Días de asuntos propios apuntados este año (laborables, también los planificados).
+ */
+personalTaken: number, };
 
 export type MonthStat = { month: string, km: number, fuelCents: number, litersCentis: number, avgFuelCentsPerLiter: number | null, expensesCents: number, 
 /**
@@ -328,3 +348,5 @@ vacation: number,
  * Festivos que caen en días que trabaja (no gastan vacaciones si se cuentan laborables).
  */
 holidays: Array<Holiday>, };
+
+export type OfficialCalendar = { id: string, name: string, years: Array<number>, };

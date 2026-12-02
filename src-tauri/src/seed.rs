@@ -220,6 +220,9 @@ pub fn seed_if_empty(conn: &Connection) -> AppResult<()> {
                 professional_driver: driver,
                 // Algunos ayudantes trabajan también los sábados.
                 work_days: if matches!(i, 7 | 8) { "123456" } else { crate::calendar::DEFAULT_WORK_DAYS }.into(),
+                vacation_counting: None,
+                // El convenio de ejemplo da 2 días de asuntos propios al año.
+                personal_days_per_year: 2,
                 cap_expiry: driver.then(|| if i == 1 { rel(18) } else { rel(500 + i as i64 * 30) }).flatten(),
                 tachograph_card_expiry: driver
                     .then(|| if i == 3 { rel(-2) } else { rel(200 + i as i64 * 50) })
@@ -246,18 +249,21 @@ pub fn seed_if_empty(conn: &Connection) -> AppResult<()> {
     }
 
     // --- Ausencias -------------------------------------------------------------------------
-    for (who, kind, from, to, notes) in [
-        (1, "vacaciones", -120, -106, None),
-        (4, "vacaciones", -75, -61, None),
-        (7, "baja", -2, 4, Some("Lumbalgia")),
-        (2, "vacaciones", 3, 10, None),
-        (9, "permiso", -30, -29, Some("Mudanza")),
+    for (who, kind, reason, from, to, notes) in [
+        (1, "vacaciones", None, -120, -106, None),
+        (4, "vacaciones", None, -75, -61, None),
+        (7, "baja", Some("Enfermedad común"), -2, 4, Some("Lumbalgia")),
+        (2, "vacaciones", None, 3, 10, None),
+        (9, "permiso", Some("Traslado de domicilio"), -30, -30, None),
+        (5, "permiso", Some("Fallecimiento de un familiar"), -50, -49, Some("Abuela")),
+        (3, "asuntos_propios", None, 20, 20, None),
     ] {
         absences::create(
             tx,
             AbsenceInput {
                 employee_id: employee_ids[who],
                 kind: kind.into(),
+                reason: reason.map(String::from),
                 start_date: rel(from).unwrap(),
                 end_date: rel(to).unwrap(),
                 notes: notes.map(String::from),

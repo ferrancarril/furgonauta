@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
+  Autocomplete,
   Badge,
   Button,
   Card,
@@ -9,7 +10,6 @@ import {
   Loader,
   Modal,
   Progress,
-  SegmentedControl,
   Select,
   SimpleGrid,
   Stack,
@@ -41,12 +41,22 @@ import WorkCalendar from "../components/WorkCalendar";
 import { fmtDate, monthRange } from "../lib/format";
 import { deleteWithUndo } from "../lib/undo";
 import { ABSENCE_COLOR, ABSENCE_LABEL, toOptions } from "../lib/labels";
+import { KIND_HELP, LEAVE_REASONS } from "../lib/leave";
 
-const KIND_LETTER: Record<AbsenceKind, string> = { vacaciones: "V", baja: "B", permiso: "P", otro: "O" };
+const KIND_LETTER: Record<AbsenceKind, string> = {
+  vacaciones: "V",
+  asuntos_propios: "A",
+  permiso: "P",
+  baja: "B",
+  nacimiento: "N",
+  no_retribuido: "S",
+  otro: "O",
+};
 
 interface FormValues {
   employeeId: string | null;
   kind: AbsenceKind;
+  reason: string;
   range: [string | null, string | null];
   notes: string;
 }
@@ -72,6 +82,7 @@ function AbsenceForm({
     initialValues: {
       employeeId: absence ? String(absence.employeeId) : initial ? String(initial.employeeId) : null,
       kind: absence?.kind ?? "vacaciones",
+      reason: absence?.reason ?? "",
       range: absence ? [absence.startDate, absence.endDate] : initial ? [initial.date, initial.date] : [null, null],
       notes: absence?.notes ?? "",
     },
@@ -108,12 +119,26 @@ function AbsenceForm({
           ? `${natural(count.natural)} (así cuenta la Seguridad Social) · ${n(count.working, "laborable", "laborables")} sin trabajar`
           : `${natural(count.natural)} · ${n(count.working, "laborable", "laborables")}`;
 
+  // Motivo con lo que da la ley: ayuda y botón para poner la fecha de fin.
+  const reasons = LEAVE_REASONS[kind] ?? [];
+  const preset = reasons.find((r) => r.reason === form.values.reason);
+  async function applyPreset() {
+    if (!preset?.days || !start || !employeeId) return;
+    try {
+      const last = await api.suggestAbsenceEnd(Number(employeeId), start, preset.days, !!preset.working);
+      form.setFieldValue("range", [start, last]);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
   async function submit(v: FormValues) {
     setSaving(true);
     setError(null);
     const input: AbsenceInput = {
       employeeId: Number(v.employeeId),
       kind: v.kind,
+      reason: v.reason.trim() || null,
       startDate: v.range[0]!,
       endDate: v.range[1]!,
       notes: v.notes || null,
@@ -137,14 +162,47 @@ function AbsenceForm({
   return (
     <form onSubmit={form.onSubmit(submit)}>
       <Stack>
-        <SegmentedControl fullWidth data={toOptions(ABSENCE_LABEL)} {...form.getInputProps("kind")} />
-        <Select
-          label="Trabajador"
-          data={employees.map((e) => ({ value: String(e.id), label: e.name }))}
-          searchable
-          required
-          {...form.getInputProps("employeeId")}
-        />
+        <SimpleGrid cols={2}>
+          <Select
+            label="Trabajador"
+            data={employees.map((e) => ({ value: String(e.id), label: e.name }))}
+            searchable
+            required
+            data-autofocus
+            {...form.getInputProps("employeeId")}
+          />
+          <Select
+            label="Tipo"
+            data={toOptions(ABSENCE_LABEL)}
+            allowDeselect={false}
+            {...form.getInputProps("kind")}
+            onChange={(k) => {
+              if (!k) return;
+              form.setFieldValue("kind", k as AbsenceKind);
+              form.setFieldValue("reason", "");
+            }}
+          />
+        </SimpleGrid>
+        {kind !== "vacaciones" && (
+          <Autocomplete
+            label="Motivo"
+            placeholder={reasons.length ? "Elige uno o escribe otro" : "Opcional"}
+            data={reasons.map((r) => r.reason)}
+            {...form.getInputProps("reason")}
+          />
+        )}
+        {(preset || KIND_HELP[kind]) && (
+          <Alert variant="light" color="gray" p="xs">
+            <Group justify="space-between" wrap="nowrap" gap="xs">
+              <Text size="sm">{preset ? `Por ley: ${preset.note} El convenio puede dar más.` : KIND_HELP[kind]}</Text>
+              {preset?.days && (
+                <Button size="compact-sm" variant="light" onClick={applyPreset} disabled={!start || !employeeId}>
+                  Poner {preset.days} {preset.days === 1 ? "día" : "días"}
+                </Button>
+              )}
+            </Group>
+          </Alert>
+        )}
         <DatePickerInput
           type="range"
           label="Días"
@@ -341,7 +399,7 @@ export default function AbsencesPage() {
                           }
                         >
                           {a ? (
-                            <Tooltip label={`${ABSENCE_LABEL[a.kind]}: ${fmtDate(a.startDate)} – ${fmtDate(a.endDate)}`}>
+                            <Tooltip label={`${ABSENCE_LABEL[a.kind]}${a.reason ? ` (${a.reason})` : ""}: ${fmtDate(a.startDate)} – ${fmtDate(a.endDate)}`}>
                               <div
                                 style={{
                                   height: 24,
@@ -375,11 +433,9 @@ export default function AbsencesPage() {
       <div>
         <Group gap="xs" mb="sm" align="baseline">
           <Title order={4}>Vacaciones {year}</Title>
-          {summary.length > 0 && (
-            <Text size="sm" c="dimmed">
-              en días {summary[0].unit}
-            </Text>
-          )}
+          <Text size="sm" c="dimmed">
+            cada uno en sus días (naturales o laborables)
+          </Text>
         </Group>
         <SimpleGrid cols={{ base: 2, lg: 3 }}>
           {summary.map((s) => {
@@ -402,6 +458,11 @@ export default function AbsencesPage() {
                 <Text size="xs" c="dimmed" mt={4}>
                   {s.used} disfrutados · {s.planned} planificados · {s.allowance} {s.unit} al año
                 </Text>
+                {(s.personalAllowance > 0 || s.personalTaken > 0) && (
+                  <Text size="xs" c={s.personalTaken > s.personalAllowance ? "red" : "dimmed"}>
+                    Asuntos propios: {s.personalTaken} de {s.personalAllowance}
+                  </Text>
+                )}
               </Card>
             );
           })}

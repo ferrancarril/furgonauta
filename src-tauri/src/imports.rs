@@ -101,6 +101,7 @@ const EMPLOYEES: &[Col] = &[
     col("cap_expiry", "Caducidad CAP", false, "", ""),
     col("card_expiry", "Caducidad tarjeta tacógrafo", false, "", ""),
     col("saturdays", "Trabaja los sábados", false, "No", "Sí si trabaja de lunes a sábado (si no se indica: de lunes a viernes)"),
+    col("personal_days", "Asuntos propios al año", false, "0", "Días de libre disposición que le da el convenio (si no se indica: 0)"),
     col("notes", "Notas", false, "", ""),
 ];
 
@@ -481,6 +482,8 @@ fn import_row(conn: &Connection, kind: &str, row: &Row) -> AppResult<String> {
                 } else {
                     crate::calendar::DEFAULT_WORK_DAYS.into()
                 },
+                vacation_counting: None,
+                personal_days_per_year: integer(row, "personal_days", "Asuntos propios al año")?.unwrap_or(0),
                 costs_from: None,
             };
             Ok(employees::create(conn, input)?.name)

@@ -37,6 +37,11 @@ pub struct EmployeeInput {
     pub tachograph_card_expiry: Option<String>,
     /// Días de la semana que trabaja (1 = lunes … 7 = domingo), p. ej. "12345" o "123456".
     pub work_days: String,
+    /// Cómo se cuentan sus vacaciones: "naturales", "laborables" o None (como la empresa).
+    #[ts(type = "\"naturales\" | \"laborables\" | null")]
+    pub vacation_counting: Option<String>,
+    /// Días de asuntos propios al año que le da el convenio.
+    pub personal_days_per_year: i64,
     /// Si cambia el coste mensual, desde qué fecha vale (por defecto, hoy).
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -65,6 +70,9 @@ pub struct Employee {
     pub cap_expiry: Option<String>,
     pub tachograph_card_expiry: Option<String>,
     pub work_days: String,
+    #[ts(type = "\"naturales\" | \"laborables\" | null")]
+    pub vacation_counting: Option<String>,
+    pub personal_days_per_year: i64,
     pub active: bool,
     /// Día en que dejó la empresa (si está archivado).
     pub deactivated_on: Option<String>,
@@ -121,13 +129,13 @@ pub struct EmployeeListItem {
     /// Días de vacaciones que le quedan este año (contando las ya planificadas).
     pub vacation_days_left: i64,
     /// Ausencia de hoy ("vacaciones", "baja"…), si la hay.
-    #[ts(type = "(\"vacaciones\" | \"baja\" | \"permiso\" | \"otro\") | null")]
+    #[ts(type = "(\"vacaciones\" | \"asuntos_propios\" | \"permiso\" | \"baja\" | \"nacimiento\" | \"no_retribuido\" | \"otro\") | null")]
     pub absent_today: Option<String>,
 }
 
 const COLUMNS: &str = "id, name, dni, phone, notes, role, contract_type, hire_date, contract_end, \
     monthly_cost_cents, vacation_days_per_year, license_types, license_expiry, cap_expiry, \
-    tachograph_card_expiry, active, created_at, updated_at, deactivated_on, professional_driver, work_days";
+    tachograph_card_expiry, active, created_at, updated_at, deactivated_on, professional_driver, work_days, vacation_counting, personal_days_per_year";
 
 fn from_row(r: &Row) -> rusqlite::Result<Employee> {
     Ok(Employee {
@@ -150,6 +158,8 @@ fn from_row(r: &Row) -> rusqlite::Result<Employee> {
         deactivated_on: r.get(18)?,
         professional_driver: r.get(19)?,
         work_days: r.get(20)?,
+        vacation_counting: r.get(21)?,
+        personal_days_per_year: r.get(22)?,
         created_at: r.get(16)?,
         updated_at: r.get(17)?,
     })
@@ -206,6 +216,16 @@ fn validate(input: EmployeeInput) -> AppResult<EmployeeInput> {
             None
         },
         work_days: crate::calendar::normalize_work_days(&input.work_days)?,
+        vacation_counting: match input.vacation_counting.as_deref() {
+            None | Some("") => None,
+            Some(m @ ("naturales" | "laborables")) => Some(m.to_string()),
+            Some(_) => return Err(AppError::validation("Forma de contar las vacaciones no válida")),
+        },
+        personal_days_per_year: if (0..=30).contains(&input.personal_days_per_year) {
+            input.personal_days_per_year
+        } else {
+            return Err(AppError::validation("Los días de asuntos propios deben estar entre 0 y 30"));
+        },
         costs_from: clean_date(input.costs_from, "fecha del nuevo coste")?,
     })
 }
@@ -271,12 +291,14 @@ pub fn create(conn: &Connection, input: EmployeeInput) -> AppResult<Employee> {
     tx.execute(
         "INSERT INTO employees (name, dni, phone, notes, role, contract_type, hire_date, \
          contract_end, monthly_cost_cents, vacation_days_per_year, license_types, license_expiry, \
-         cap_expiry, tachograph_card_expiry, professional_driver, work_days) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+         cap_expiry, tachograph_card_expiry, professional_driver, work_days, vacation_counting, \
+         personal_days_per_year) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         params![
             e.name, e.dni, e.phone, e.notes, e.role, e.contract_type, e.hire_date, e.contract_end,
             e.monthly_cost_cents, e.vacation_days_per_year, e.license_types, e.license_expiry,
-            e.cap_expiry, e.tachograph_card_expiry, e.professional_driver, e.work_days
+            e.cap_expiry, e.tachograph_card_expiry, e.professional_driver, e.work_days,
+            e.vacation_counting, e.personal_days_per_year
         ],
     )?;
     let id = tx.last_insert_rowid();
@@ -309,11 +331,13 @@ pub fn update(conn: &Connection, id: i64, input: EmployeeInput) -> AppResult<Emp
          contract_type = ?6, hire_date = ?7, contract_end = ?8, monthly_cost_cents = ?9, \
          vacation_days_per_year = ?10, license_types = ?11, license_expiry = ?12, \
          cap_expiry = ?13, tachograph_card_expiry = ?14, professional_driver = ?15, work_days = ?16, \
-         updated_at = datetime('now', 'localtime') WHERE id = ?17",
+         vacation_counting = ?17, personal_days_per_year = ?18, \
+         updated_at = datetime('now', 'localtime') WHERE id = ?19",
         params![
             e.name, e.dni, e.phone, e.notes, e.role, e.contract_type, e.hire_date, e.contract_end,
             e.monthly_cost_cents, e.vacation_days_per_year, e.license_types, e.license_expiry,
-            e.cap_expiry, e.tachograph_card_expiry, e.professional_driver, e.work_days, id
+            e.cap_expiry, e.tachograph_card_expiry, e.professional_driver, e.work_days,
+            e.vacation_counting, e.personal_days_per_year, id
         ],
     )?;
     if changed == 0 {
@@ -475,6 +499,8 @@ pub mod tests {
             cap_expiry: None,
             tachograph_card_expiry: None,
             work_days: crate::calendar::DEFAULT_WORK_DAYS.into(),
+            vacation_counting: None,
+            personal_days_per_year: 0,
             costs_from: None,
         }
     }

@@ -260,7 +260,7 @@ pub fn build(conn: &Connection, now: NaiveDate) -> AppResult<Dashboard> {
                 employee_id: Some(a.employee_id),
                 message: format!(
                     "{} del {} al {}: el equipo de {} se queda incompleto",
-                    capitalize(&a.kind),
+                    absences::kind_label(&a.kind),
                     fmt_date(&a.start_date),
                     fmt_date(&a.end_date),
                     t.plate
@@ -282,7 +282,7 @@ pub fn build(conn: &Connection, now: NaiveDate) -> AppResult<Dashboard> {
                 employee_id: Some(a.employee_id),
                 message: format!(
                     "{} del {} al {}: falta en el trabajo especial «{}»",
-                    capitalize(&a.kind),
+                    absences::kind_label(&a.kind),
                     fmt_date(&a.start_date),
                     fmt_date(&a.end_date),
                     job.name
@@ -326,13 +326,6 @@ pub fn build(conn: &Connection, now: NaiveDate) -> AppResult<Dashboard> {
     })
 }
 
-fn capitalize(s: &str) -> String {
-    let mut c = s.chars();
-    match c.next() {
-        Some(f) => f.to_uppercase().chain(c).collect(),
-        None => String::new(),
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -382,6 +375,7 @@ mod tests {
                 start_date: fmt(now + Duration::days(2)),
                 end_date: fmt(now + Duration::days(9)),
                 notes: None,
+                reason: None,
             },
         )
         .unwrap();

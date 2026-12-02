@@ -73,16 +73,22 @@ export const CONTRACT_LABEL: Record<ContractType, string> = {
 
 export const ABSENCE_LABEL: Record<AbsenceKind, string> = {
   vacaciones: "Vacaciones",
+  asuntos_propios: "Asuntos propios",
+  permiso: "Permiso retribuido",
   baja: "Baja médica",
-  permiso: "Permiso",
+  nacimiento: "Nacimiento y cuidado de menor",
+  no_retribuido: "Permiso sin sueldo",
   otro: "Otro",
 };
 
 /** Colores de Mantine por tipo de ausencia (siempre acompañados de su etiqueta). */
 export const ABSENCE_COLOR: Record<AbsenceKind, string> = {
   vacaciones: "blue",
-  baja: "red",
+  asuntos_propios: "cyan",
   permiso: "grape",
+  baja: "red",
+  nacimiento: "pink",
+  no_retribuido: "yellow",
   otro: "gray",
 };
 

@@ -133,40 +133,65 @@ pub fn work_settings(conn: &Connection) -> AppResult<WorkSettings> {
     Ok(WorkSettings { vacation_counting: vacation_counting(conn)? })
 }
 
-/// Cambia cómo se cuentan las vacaciones. Con `adjust_allowances`, pasa también los días al año
-/// que siguen en el valor habitual: 30 naturales ↔ 22 laborables (lunes a viernes) o 26 (con sábados).
-pub fn set_vacation_counting(conn: &Connection, mode: &str, adjust_allowances: bool) -> AppResult<()> {
+/// Cambia cómo cuenta la empresa las vacaciones. No toca los días al año de nadie (cada ficha
+/// tiene los suyos) ni a quien tenga su propia forma de contar.
+pub fn set_vacation_counting(conn: &Connection, mode: &str) -> AppResult<()> {
     if mode != NATURAL && mode != WORKING {
         return Err(AppError::validation("Forma de contar las vacaciones no válida"));
     }
-    let tx = crate::util::Atomic::begin(conn)?;
-    if adjust_allowances && vacation_counting(&tx)? != mode {
-        if mode == WORKING {
-            tx.execute(
-                "UPDATE employees SET vacation_days_per_year = \
-                   CASE WHEN length(work_days) >= 6 THEN 26 ELSE 22 END \
-                 WHERE vacation_days_per_year = 30",
-                [],
-            )?;
-        } else {
-            tx.execute(
-                "UPDATE employees SET vacation_days_per_year = 30 WHERE vacation_days_per_year IN (22, 26)",
-                [],
-            )?;
-        }
+    settings::set(conn, VACATION_COUNTING, mode)
+}
+
+/// Cómo se cuentan las vacaciones de una persona: su opción en la ficha o, si no tiene, la de la empresa.
+pub fn vacation_counting_for(conn: &Connection, employee_id: i64) -> AppResult<&'static str> {
+    let own: Option<String> = conn
+        .query_row("SELECT vacation_counting FROM employees WHERE id = ?1", [employee_id], |r| r.get(0))
+        .optional()?
+        .flatten();
+    match own.as_deref() {
+        Some(WORKING) => Ok(WORKING),
+        Some(NATURAL) => Ok(NATURAL),
+        _ => vacation_counting(conn),
     }
-    settings::set(&tx, VACATION_COUNTING, mode)?;
-    tx.commit()
 }
 
 /// Días naturales, laborables y de vacaciones de una persona entre dos fechas.
 pub fn count_days(conn: &Connection, employee_id: i64, from: &str, to: &str) -> AppResult<DayCount> {
     let (f, t) = (parse_date(from, "inicio")?, parse_date(to, "fin")?);
-    let work_days: String = conn
-        .query_row("SELECT work_days FROM employees WHERE id = ?1", [employee_id], |r| r.get(0))
+    let work_days = work_days_of(conn, employee_id)?;
+    Ok(Calendar::load(conn, f, t)?.count(&work_days, f, t, vacation_counting_for(conn, employee_id)?))
+}
+
+fn work_days_of(conn: &Connection, employee_id: i64) -> AppResult<String> {
+    conn.query_row("SELECT work_days FROM employees WHERE id = ?1", [employee_id], |r| r.get(0))
         .optional()?
-        .ok_or_else(|| AppError::validation("Elige el trabajador"))?;
-    Ok(Calendar::load(conn, f, t)?.count(&work_days, f, t, vacation_counting(conn)?))
+        .ok_or_else(|| AppError::validation("Elige el trabajador"))
+}
+
+/// Último día de una ausencia de `days` días que empieza en `start`. En laborables se salta los
+/// días libres de esa persona y los festivos, y si empieza en uno de ellos arranca en el siguiente
+/// día de trabajo (como dice el Supremo para los permisos).
+pub fn end_after(conn: &Connection, employee_id: i64, start: &str, days: i64, working: bool) -> AppResult<String> {
+    if !(1..=400).contains(&days) {
+        return Err(AppError::validation("Número de días no válido"));
+    }
+    let start = parse_date(start, "inicio")?;
+    if !working {
+        return Ok((start + Duration::days(days - 1)).format(DATE_FMT).to_string());
+    }
+    let work_days = work_days_of(conn, employee_id)?;
+    // Con margen de sobra para fines de semana y festivos.
+    let cal = Calendar::load(conn, start, start + Duration::days(days * 3 + 30))?;
+    let (mut d, mut left) = (start, days);
+    loop {
+        if cal.count(&work_days, d, d, NATURAL).working == 1 {
+            left -= 1;
+            if left == 0 {
+                return Ok(d.format(DATE_FMT).to_string());
+            }
+        }
+        d += Duration::days(1);
+    }
 }
 
 pub fn list_holidays(conn: &Connection, year: i32) -> AppResult<Vec<Holiday>> {
@@ -245,6 +270,101 @@ pub fn national_holidays(year: i32) -> Vec<(NaiveDate, &'static str)> {
     ]
 }
 
+/// Calendarios oficiales completos (nacionales tal como los aplica la comunidad, autonómicos y
+/// locales), copiados del BOJA y comprobados con el BOE. Cada año hay que añadir el siguiente.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct OfficialCalendar {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub years: Vec<i32>,
+}
+
+/// Sevilla capital. Fuentes: Decreto 101/2025 (BOJA 93, 19/05/2025) y Decreto 84/2026 (BOJA 84,
+/// 05/05/2026) para Andalucía; fiestas locales en BOJA 197/2025 y BOJA 210/2026; BOE-A-2025-21667
+/// y BOE-A-2026-21254. Los festivos en domingo pasan al lunes; los de sábado no se mueven.
+const SEVILLA: &[(&str, &str, &str)] = &[
+    ("2026-01-01", "Año Nuevo", "nacional"),
+    ("2026-01-06", "Epifanía del Señor", "nacional"),
+    ("2026-02-28", "Día de Andalucía", "autonomico"),
+    ("2026-04-02", "Jueves Santo", "nacional"),
+    ("2026-04-03", "Viernes Santo", "nacional"),
+    ("2026-04-22", "Miércoles de Feria", "local"),
+    ("2026-05-01", "Fiesta del Trabajo", "nacional"),
+    ("2026-06-04", "Corpus Christi", "local"),
+    ("2026-08-15", "Asunción de la Virgen", "nacional"),
+    ("2026-10-12", "Fiesta Nacional de España", "nacional"),
+    ("2026-11-02", "Lunes siguiente a Todos los Santos", "nacional"),
+    ("2026-12-07", "Lunes siguiente al Día de la Constitución", "nacional"),
+    ("2026-12-08", "Inmaculada Concepción", "nacional"),
+    ("2026-12-25", "Natividad del Señor", "nacional"),
+    ("2027-01-01", "Año Nuevo", "nacional"),
+    ("2027-01-06", "Epifanía del Señor", "nacional"),
+    ("2027-03-01", "Lunes siguiente al Día de Andalucía", "autonomico"),
+    ("2027-03-25", "Jueves Santo", "nacional"),
+    ("2027-03-26", "Viernes Santo", "nacional"),
+    ("2027-04-14", "Miércoles de Feria", "local"),
+    ("2027-05-01", "Fiesta del Trabajo", "nacional"),
+    ("2027-05-27", "Corpus Christi", "local"),
+    ("2027-08-16", "Lunes siguiente a la Asunción", "nacional"),
+    ("2027-10-12", "Fiesta Nacional de España", "nacional"),
+    ("2027-11-01", "Todos los Santos", "nacional"),
+    ("2027-12-06", "Día de la Constitución Española", "nacional"),
+    ("2027-12-08", "Inmaculada Concepción", "nacional"),
+    ("2027-12-25", "Natividad del Señor", "nacional"),
+];
+
+fn official_days(id: &str) -> Option<&'static [(&'static str, &'static str, &'static str)]> {
+    match id {
+        "sevilla" => Some(SEVILLA),
+        _ => None,
+    }
+}
+
+pub fn official_calendars() -> Vec<OfficialCalendar> {
+    let years = |days: &[(&str, &str, &str)]| {
+        let mut y: Vec<i32> = days.iter().filter_map(|(d, _, _)| d[..4].parse().ok()).collect();
+        y.dedup();
+        y
+    };
+    vec![OfficialCalendar { id: "sevilla", name: "Sevilla (capital)", years: years(SEVILLA) }]
+}
+
+/// Pone los festivos oficiales de un año. Quita los nacionales genéricos de ese año que no estén
+/// (p. ej. un 1 de noviembre en domingo que allí pasa al lunes); los que se añadieron a mano como
+/// autonómicos, locales o de empresa no se tocan. Devuelve cuántos festivos tiene el año.
+pub fn apply_official_calendar(conn: &Connection, id: &str, year: i32) -> AppResult<usize> {
+    let days = official_days(id).ok_or_else(|| AppError::validation("Calendario oficial no válido"))?;
+    let prefix = format!("{year:04}-");
+    let days: Vec<_> = days.iter().filter(|(d, _, _)| d.starts_with(&prefix)).collect();
+    if days.is_empty() {
+        return Err(AppError::validation(format!(
+            "Todavía no están los festivos oficiales de {year}: añádelos a mano cuando se publiquen"
+        )));
+    }
+    let tx = crate::util::Atomic::begin(conn)?;
+    let dates: Vec<&str> = days.iter().map(|(d, _, _)| *d).collect();
+    let mut stmt = tx.prepare(
+        "SELECT holiday_date FROM holidays WHERE scope = 'nacional' AND holiday_date BETWEEN ?1 AND ?2",
+    )?;
+    let generic = stmt
+        .query_map([format!("{year:04}-01-01"), format!("{year:04}-12-31")], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(stmt);
+    for d in generic.iter().filter(|d| !dates.contains(&d.as_str())) {
+        tx.execute("DELETE FROM holidays WHERE holiday_date = ?1", [d])?;
+    }
+    for (date, name, scope) in &days {
+        tx.execute(
+            "INSERT INTO holidays (holiday_date, name, scope) VALUES (?1, ?2, ?3) \
+             ON CONFLICT (holiday_date) DO UPDATE SET name = excluded.name, scope = excluded.scope",
+            params![date, name, scope],
+        )?;
+    }
+    tx.commit()?;
+    Ok(days.len())
+}
+
 /// Añade los festivos nacionales del año que falten. Devuelve cuántos ha añadido.
 pub fn add_national_holidays(conn: &Connection, year: i32) -> AppResult<usize> {
     if !(2000..=2100).contains(&year) {
@@ -306,30 +426,67 @@ mod tests {
         assert_eq!(l.working, 5);
 
         // Contando laborables, las vacaciones gastan solo los días que habría trabajado.
-        set_vacation_counting(&conn, WORKING, false).unwrap();
+        set_vacation_counting(&conn, WORKING).unwrap();
         assert_eq!(count_days(&conn, ana, "2026-05-11", "2026-05-17").unwrap().vacation, 4);
-        assert!(set_vacation_counting(&conn, "semanas", false).is_err());
+        assert!(set_vacation_counting(&conn, "semanas").is_err());
         assert!(employees::create(&conn, { let mut e = employee("Sin días"); e.work_days = "9".into(); e }).is_err());
     }
 
     #[test]
-    fn switching_counting_can_adjust_the_usual_allowances() {
+    fn each_worker_can_count_differently_and_allowances_stay_put() {
         let conn = open_in_memory().unwrap();
-        let mut fixed = employee("Ana");
-        fixed.vacation_days_per_year = 30;
-        let ana = employees::create(&conn, fixed.clone()).unwrap().id;
-        fixed.name = "Luis".into();
-        fixed.work_days = "123456".into();
-        let luis = employees::create(&conn, fixed.clone()).unwrap().id;
-        fixed.name = "Marta".into();
-        fixed.vacation_days_per_year = 35;
-        let marta = employees::create(&conn, fixed).unwrap().id;
-        let allowance = |id| employees::get(&conn, id).unwrap().vacation_days_per_year;
+        let mut input = employee("Ana");
+        input.vacation_days_per_year = 25;
+        let ana = employees::create(&conn, input.clone()).unwrap().id;
+        input.name = "Luis".into();
+        input.vacation_counting = Some(WORKING.into());
+        let luis = employees::create(&conn, input.clone()).unwrap().id;
+        input.name = "Marta".into();
+        input.vacation_counting = Some("semanas".into());
+        assert!(employees::create(&conn, input).is_err());
 
-        set_vacation_counting(&conn, WORKING, true).unwrap();
-        assert_eq!((allowance(ana), allowance(luis), allowance(marta)), (22, 26, 35));
-        set_vacation_counting(&conn, NATURAL, true).unwrap();
-        assert_eq!((allowance(ana), allowance(luis), allowance(marta)), (30, 30, 35));
+        assert_eq!((vacation_counting_for(&conn, ana).unwrap(), vacation_counting_for(&conn, luis).unwrap()), (NATURAL, WORKING));
+        // Cambiar la forma de la empresa no toca los días al año ni a quien tiene la suya.
+        set_vacation_counting(&conn, WORKING).unwrap();
+        assert_eq!(vacation_counting_for(&conn, ana).unwrap(), WORKING);
+        assert_eq!(employees::get(&conn, ana).unwrap().vacation_days_per_year, 25);
+        set_vacation_counting(&conn, NATURAL).unwrap();
+        assert_eq!(vacation_counting_for(&conn, luis).unwrap(), WORKING);
         assert_eq!(work_settings(&conn).unwrap().vacation_counting, NATURAL);
+    }
+
+    #[test]
+    fn sevilla_official_calendar_moves_sunday_holidays() {
+        let conn = open_in_memory().unwrap();
+        add_national_holidays(&conn, 2026).unwrap();
+        save_holiday(&conn, HolidayInput { holiday_date: "2026-09-08".into(), name: "De empresa".into(), scope: "empresa".into() })
+            .unwrap();
+        assert_eq!(apply_official_calendar(&conn, "sevilla", 2026).unwrap(), 14);
+        let list = list_holidays(&conn, 2026).unwrap();
+        let has = |d: &str| list.iter().any(|h| h.holiday_date == d);
+        // El 1 de noviembre (domingo) pasa al lunes 2; se queda el festivo de empresa.
+        assert!(!has("2026-11-01") && has("2026-11-02") && has("2026-04-22") && has("2026-09-08"));
+        assert_eq!(list.len(), 15);
+        // Repetirlo no duplica nada.
+        assert_eq!(apply_official_calendar(&conn, "sevilla", 2026).unwrap(), 14);
+        assert_eq!(list_holidays(&conn, 2026).unwrap().len(), 15);
+        assert!(apply_official_calendar(&conn, "sevilla", 2030).is_err());
+        assert!(apply_official_calendar(&conn, "marte", 2026).is_err());
+        assert_eq!(official_calendars()[0].years, vec![2026, 2027]);
+    }
+
+    #[test]
+    fn suggested_end_of_a_leave() {
+        let conn = open_in_memory().unwrap();
+        add_national_holidays(&conn, 2026).unwrap();
+        let ana = employees::create(&conn, employee("Ana")).unwrap().id;
+        // Boda el sábado 3 de octubre: 15 días naturales.
+        assert_eq!(end_after(&conn, ana, "2026-10-03", 15, false).unwrap(), "2026-10-17");
+        // Fallecimiento el viernes 9 de octubre: 2 días laborables saltan el fin de semana y el
+        // festivo del lunes 12.
+        assert_eq!(end_after(&conn, ana, "2026-10-09", 2, true).unwrap(), "2026-10-13");
+        // Si empieza en domingo, cuenta desde el lunes.
+        assert_eq!(end_after(&conn, ana, "2026-10-04", 1, true).unwrap(), "2026-10-05");
+        assert!(end_after(&conn, ana, "2026-10-04", 0, true).is_err());
     }
 }

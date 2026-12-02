@@ -33,6 +33,7 @@ import type {
   DayCount,
   Holiday,
   HolidayInput,
+  OfficialCalendar,
   WorkSettings,
   SpecialJob,
   SpecialJobInput,
@@ -141,9 +142,12 @@ export const api = {
   saveHoliday: (input: HolidayInput) => invoke<Holiday>("save_holiday", { input }),
   deleteHoliday: (id: number) => invoke<TrashId>("delete_holiday", { id }),
   addNationalHolidays: (year: number) => invoke<number>("add_national_holidays", { year }),
+  officialCalendars: () => invoke<OfficialCalendar[]>("official_calendars"),
+  applyOfficialCalendar: (id: string, year: number) => invoke<number>("apply_official_calendar", { id, year }),
   workSettings: () => invoke<WorkSettings>("work_settings"),
-  setVacationCounting: (mode: WorkSettings["vacationCounting"], adjustAllowances: boolean) =>
-    invoke<void>("set_vacation_counting", { mode, adjustAllowances }),
+  setVacationCounting: (mode: WorkSettings["vacationCounting"]) => invoke<void>("set_vacation_counting", { mode }),
+  suggestAbsenceEnd: (employeeId: number, start: string, days: number, working: boolean) =>
+    invoke<string>("suggest_absence_end", { employeeId, start, days, working }),
   countAbsenceDays: (employeeId: number, from: string, to: string) =>
     invoke<DayCount>("count_absence_days", { employeeId, from, to }),
 

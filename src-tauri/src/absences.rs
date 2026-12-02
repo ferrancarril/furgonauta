@@ -13,14 +13,29 @@ use crate::calendar::{self, Calendar, DEFAULT_WORK_DAYS, NATURAL};
 use crate::error::{AppError, AppResult};
 use crate::util::{clean, exists, fmt_date, parse_date, today, DATE_FMT};
 
-pub const KINDS: &[&str] = &["vacaciones", "baja", "permiso", "otro"];
+pub const KINDS: &[&str] = &["vacaciones", "asuntos_propios", "permiso", "baja", "nacimiento", "no_retribuido", "otro"];
+
+/// Nombre para mostrar de cada tipo de ausencia.
+pub fn kind_label(kind: &str) -> &'static str {
+    match kind {
+        "vacaciones" => "Vacaciones",
+        "asuntos_propios" => "Asuntos propios",
+        "permiso" => "Permiso",
+        "baja" => "Baja",
+        "nacimiento" => "Nacimiento y cuidado de menor",
+        "no_retribuido" => "Permiso sin sueldo",
+        _ => "Ausencia",
+    }
+}
 
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct AbsenceInput {
     pub employee_id: i64,
-    #[ts(type = "\"vacaciones\" | \"baja\" | \"permiso\" | \"otro\"")]
+    #[ts(type = "\"vacaciones\" | \"asuntos_propios\" | \"permiso\" | \"baja\" | \"nacimiento\" | \"no_retribuido\" | \"otro\"")]
     pub kind: String,
+    /// Motivo: p. ej. «Fallecimiento de familiar» en un permiso o «Accidente de trabajo» en una baja.
+    pub reason: Option<String>,
     pub start_date: String,
     pub end_date: String,
     pub notes: Option<String>,
@@ -32,8 +47,9 @@ pub struct Absence {
     pub id: i64,
     pub employee_id: i64,
     pub employee_name: String,
-    #[ts(type = "\"vacaciones\" | \"baja\" | \"permiso\" | \"otro\"")]
+    #[ts(type = "\"vacaciones\" | \"asuntos_propios\" | \"permiso\" | \"baja\" | \"nacimiento\" | \"no_retribuido\" | \"otro\"")]
     pub kind: String,
+    pub reason: Option<String>,
     pub start_date: String,
     pub end_date: String,
     /// Días naturales.
@@ -54,12 +70,16 @@ pub struct VacationSummary {
     /// Días apuntados a partir de mañana.
     pub planned: i64,
     pub left: i64,
-    /// En qué se cuentan: "naturales" o "laborables".
+    /// En qué se cuentan sus vacaciones: "naturales" o "laborables".
     #[ts(type = "\"naturales\" | \"laborables\"")]
     pub unit: &'static str,
+    /// Días de asuntos propios al año según el convenio (0 si no tiene).
+    pub personal_allowance: i64,
+    /// Días de asuntos propios apuntados este año (laborables, también los planificados).
+    pub personal_taken: i64,
 }
 
-const SELECT: &str = "SELECT a.id, a.employee_id, e.name, a.kind, a.start_date, a.end_date, a.notes \
+const SELECT: &str = "SELECT a.id, a.employee_id, e.name, a.kind, a.start_date, a.end_date, a.notes, a.reason \
     FROM absences a JOIN employees e ON e.id = a.employee_id";
 
 fn days_between(from: NaiveDate, to: NaiveDate) -> i64 {
@@ -78,6 +98,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Absence> {
         employee_id: r.get(1)?,
         employee_name: r.get(2)?,
         kind: r.get(3)?,
+        reason: r.get(7)?,
         start_date: start,
         end_date: end,
         days,
@@ -149,19 +170,20 @@ fn validate(conn: &Connection, input: AbsenceInput, except_id: Option<i64>) -> A
         .optional()?;
     if let Some((kind, s, e)) = clash {
         return Err(AppError::validation(format!(
-            "Ya tiene {kind} del {} al {} que se solapa con estas fechas",
+            "Ya tiene {} del {} al {} que se solapa con estas fechas",
+            kind_label(&kind).to_lowercase(),
             fmt_date(&s),
             fmt_date(&e)
         )));
     }
-    Ok(AbsenceInput { notes: clean(input.notes), ..input })
+    Ok(AbsenceInput { notes: clean(input.notes), reason: clean(input.reason), ..input })
 }
 
 pub fn create(conn: &Connection, input: AbsenceInput) -> AppResult<Absence> {
     let a = validate(conn, input, None)?;
     conn.execute(
-        "INSERT INTO absences (employee_id, kind, start_date, end_date, notes) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![a.employee_id, a.kind, a.start_date, a.end_date, a.notes],
+        "INSERT INTO absences (employee_id, kind, start_date, end_date, notes, reason) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![a.employee_id, a.kind, a.start_date, a.end_date, a.notes, a.reason],
     )?;
     get(conn, conn.last_insert_rowid())
 }
@@ -169,8 +191,8 @@ pub fn create(conn: &Connection, input: AbsenceInput) -> AppResult<Absence> {
 pub fn update(conn: &Connection, id: i64, input: AbsenceInput) -> AppResult<Absence> {
     let a = validate(conn, input, Some(id))?;
     let changed = conn.execute(
-        "UPDATE absences SET employee_id = ?1, kind = ?2, start_date = ?3, end_date = ?4, notes = ?5 WHERE id = ?6",
-        params![a.employee_id, a.kind, a.start_date, a.end_date, a.notes, id],
+        "UPDATE absences SET employee_id = ?1, kind = ?2, start_date = ?3, end_date = ?4, notes = ?5, reason = ?6 WHERE id = ?7",
+        params![a.employee_id, a.kind, a.start_date, a.end_date, a.notes, a.reason, id],
     )?;
     if changed == 0 {
         return Err(AppError::NotFound);
@@ -183,7 +205,7 @@ pub fn delete(conn: &Connection, id: i64) -> AppResult<i64> {
     let a = get(conn, id)?;
     let summary = format!(
         "{} de {} · del {} al {}",
-        a.kind,
+        kind_label(&a.kind),
         a.employee_name,
         fmt_date(&a.start_date),
         fmt_date(&a.end_date)
@@ -212,19 +234,25 @@ pub fn days_in_range(conn: &Connection, employee_id: i64, kind: &str, from: Naiv
     Ok(total)
 }
 
-/// Días de vacaciones gastados en [from, to]: naturales o laborables según el ajuste del calendario.
-pub fn vacation_days_in_range(conn: &Connection, employee_id: i64, from: NaiveDate, to: NaiveDate) -> AppResult<i64> {
-    let counting = calendar::vacation_counting(conn)?;
+/// Días de un tipo de ausencia en [from, to], contados en naturales o laborables.
+fn counted_days_in_range(
+    conn: &Connection,
+    employee_id: i64,
+    kind: &str,
+    from: NaiveDate,
+    to: NaiveDate,
+    counting: &str,
+) -> AppResult<i64> {
     if counting == NATURAL {
-        return days_in_range(conn, employee_id, "vacaciones", from, to);
+        return days_in_range(conn, employee_id, kind, from, to);
     }
     let (f, t) = (from.format(DATE_FMT).to_string(), to.format(DATE_FMT).to_string());
     let mut stmt = conn.prepare(
-        "SELECT start_date, end_date FROM absences WHERE employee_id = ?1 AND kind = 'vacaciones' \
-         AND start_date <= ?3 AND end_date >= ?2",
+        "SELECT start_date, end_date FROM absences WHERE employee_id = ?1 AND kind = ?2 \
+         AND start_date <= ?4 AND end_date >= ?3",
     )?;
     let rows = stmt
-        .query_map(params![employee_id, f, t], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .query_map(params![employee_id, kind, f, t], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let work_days: String = conn.query_row("SELECT work_days FROM employees WHERE id = ?1", [employee_id], |r| r.get(0))?;
     let cal = Calendar::load(conn, from, to)?;
@@ -233,10 +261,17 @@ pub fn vacation_days_in_range(conn: &Connection, employee_id: i64, from: NaiveDa
         let s = parse_date(&s, "inicio")?.max(from);
         let e = parse_date(&e, "fin")?.min(to);
         if e >= s {
-            total += cal.count(&work_days, s, e, counting).vacation;
+            total += cal.count(&work_days, s, e, counting).working;
         }
     }
     Ok(total)
+}
+
+/// Días de vacaciones gastados en [from, to], contados como los tenga esa persona (su opción
+/// o, si no tiene, la de la empresa).
+pub fn vacation_days_in_range(conn: &Connection, employee_id: i64, from: NaiveDate, to: NaiveDate) -> AppResult<i64> {
+    let counting = calendar::vacation_counting_for(conn, employee_id)?;
+    counted_days_in_range(conn, employee_id, "vacaciones", from, to, counting)
 }
 
 /// Vacaciones de cada trabajador activo en un año: disfrutadas, planificadas y pendientes.
@@ -244,23 +279,26 @@ pub fn vacation_summary(conn: &Connection, year: i32) -> AppResult<Vec<VacationS
     let jan1 = NaiveDate::from_ymd_opt(year, 1, 1).ok_or_else(|| AppError::validation("Año no válido"))?;
     let dec31 = NaiveDate::from_ymd_opt(year, 12, 31).expect("31/12 existe");
     let now = today();
-    let unit = calendar::vacation_counting(conn)?;
     let mut stmt = conn.prepare(
-        "SELECT id, name, vacation_days_per_year FROM employees WHERE active = 1 ORDER BY name COLLATE NOCASE",
+        "SELECT id, name, vacation_days_per_year, personal_days_per_year FROM employees \
+         WHERE active = 1 ORDER BY name COLLATE NOCASE",
     )?;
     let employees = stmt
-        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))?
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
     employees
         .into_iter()
-        .map(|(id, name, allowance)| {
+        .map(|(id, name, allowance, personal_allowance)| {
+            let unit = calendar::vacation_counting_for(conn, id)?;
             let total = vacation_days_in_range(conn, id, jan1, dec31)?;
             let used = if now < jan1 {
                 0
             } else {
                 vacation_days_in_range(conn, id, jan1, now.min(dec31))?
             };
+            // Los asuntos propios se cuentan en días laborables (son días de trabajo libres).
+            let personal_taken = counted_days_in_range(conn, id, "asuntos_propios", jan1, dec31, calendar::WORKING)?;
             Ok(VacationSummary {
                 employee_id: id,
                 name,
@@ -269,6 +307,8 @@ pub fn vacation_summary(conn: &Connection, year: i32) -> AppResult<Vec<VacationS
                 planned: total - used,
                 left: allowance - total,
                 unit,
+                personal_allowance,
+                personal_taken,
             })
         })
         .collect()
@@ -281,7 +321,7 @@ mod tests {
     use crate::employees::{self, tests::sample as employee};
 
     fn input(e: i64, kind: &str, s: &str, end: &str) -> AbsenceInput {
-        AbsenceInput { employee_id: e, kind: kind.into(), start_date: s.into(), end_date: end.into(), notes: None }
+        AbsenceInput { employee_id: e, kind: kind.into(), start_date: s.into(), end_date: end.into(), notes: None, reason: None }
     }
 
     #[test]
@@ -316,12 +356,31 @@ mod tests {
         let dec31 = NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
         // En naturales gasta los 9 días de 2026; en laborables, solo 5 (2, 5, 7, 8 y 9 de enero).
         assert_eq!(vacation_days_in_range(&conn, e, jan1, dec31).unwrap(), 9);
-        calendar::set_vacation_counting(&conn, calendar::WORKING, false).unwrap();
+        calendar::set_vacation_counting(&conn, calendar::WORKING).unwrap();
         assert_eq!(vacation_days_in_range(&conn, e, jan1, dec31).unwrap(), 5);
         let s = vacation_summary(&conn, 2026).unwrap().into_iter().find(|s| s.employee_id == e).unwrap();
         assert_eq!((s.unit, s.left), (calendar::WORKING, s.allowance - 5));
         // Las bajas siguen en días naturales.
         create(&conn, input(e, "baja", "2026-03-06", "2026-03-09")).unwrap();
         assert_eq!(days_in_range(&conn, e, "baja", jan1, dec31).unwrap(), 4);
+    }
+
+    #[test]
+    fn personal_days_and_reasons() {
+        let conn = open_in_memory().unwrap();
+        let mut ana = employee("Ana");
+        ana.personal_days_per_year = 2;
+        let e = employees::create(&conn, ana).unwrap().id;
+        // Viernes y sábado: el sábado no es día de trabajo, así que gasta 1 día de asuntos propios.
+        create(&conn, input(e, "asuntos_propios", "2026-06-05", "2026-06-06")).unwrap();
+        let mut leave = input(e, "permiso", "2026-07-01", "2026-07-02");
+        leave.reason = Some("  Fallecimiento de un familiar ".into());
+        let p = create(&conn, leave).unwrap();
+        assert_eq!(p.reason.as_deref(), Some("Fallecimiento de un familiar"));
+        let s = vacation_summary(&conn, 2026).unwrap().into_iter().find(|s| s.employee_id == e).unwrap();
+        assert_eq!((s.personal_allowance, s.personal_taken, s.used + s.planned), (2, 1, 0));
+        let err = create(&conn, input(e, "no_retribuido", "2026-07-02", "2026-07-03")).unwrap_err();
+        assert!(err.to_string().contains("Ya tiene permiso del"), "{err}");
+        assert!(create(&conn, input(e, "excedencia", "2026-08-01", "2026-08-02")).is_err());
     }
 }

@@ -10,7 +10,7 @@ use tauri::State;
 
 use crate::dashboard::{self, Dashboard};
 use crate::absences::{self, Absence, AbsenceInput, VacationSummary};
-use crate::calendar::{self, DayCount, Holiday, HolidayInput, WorkSettings};
+use crate::calendar::{self, DayCount, Holiday, HolidayInput, OfficialCalendar, WorkSettings};
 use crate::analytics::{self, Analytics};
 use crate::attachments::Photo;
 use crate::backup::{self, BackupStatus, ExportResult};
@@ -369,19 +369,40 @@ pub fn add_national_holidays(state: State<AppState>, year: i32) -> AppResult<usi
     calendar::add_national_holidays(&*db(&state)?, year)
 }
 
+#[tauri::command]
+pub fn official_calendars() -> Vec<OfficialCalendar> {
+    calendar::official_calendars()
+}
+
+#[tauri::command(async)]
+pub fn apply_official_calendar(state: State<AppState>, id: String, year: i32) -> AppResult<usize> {
+    calendar::apply_official_calendar(&*db(&state)?, &id, year)
+}
+
 #[tauri::command(async)]
 pub fn work_settings(state: State<AppState>) -> AppResult<WorkSettings> {
     calendar::work_settings(&*db(&state)?)
 }
 
 #[tauri::command(async)]
-pub fn set_vacation_counting(state: State<AppState>, mode: String, adjust_allowances: bool) -> AppResult<()> {
-    calendar::set_vacation_counting(&*db(&state)?, &mode, adjust_allowances)
+pub fn set_vacation_counting(state: State<AppState>, mode: String) -> AppResult<()> {
+    calendar::set_vacation_counting(&*db(&state)?, &mode)
 }
 
 #[tauri::command(async)]
 pub fn count_absence_days(state: State<AppState>, employee_id: i64, from: String, to: String) -> AppResult<DayCount> {
     calendar::count_days(&*db(&state)?, employee_id, &from, &to)
+}
+
+#[tauri::command(async)]
+pub fn suggest_absence_end(
+    state: State<AppState>,
+    employee_id: i64,
+    start: String,
+    days: i64,
+    working: bool,
+) -> AppResult<String> {
+    calendar::end_after(&*db(&state)?, employee_id, &start, days, working)
 }
 
 // --- Papelera -------------------------------------------------------------

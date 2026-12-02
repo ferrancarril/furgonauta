@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Button, Chip, Divider, Group, NumberInput, Select, SimpleGrid, Stack, Switch, Text, TextInput, Textarea } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
 import { useForm } from "@mantine/form";
@@ -35,6 +35,9 @@ interface FormValues {
   professionalDriver: boolean;
   /** Días ISO que trabaja ("1" = lunes … "7" = domingo). */
   workDays: string[];
+  /** "empresa" = como diga el calendario laboral de la empresa. */
+  vacationCounting: "empresa" | "naturales" | "laborables";
+  personalDaysPerYear: number | string;
   tachographCardExpiry: string | null;
   costsFrom: string | null;
 }
@@ -69,6 +72,8 @@ export default function EmployeeForm({
       capExpiry: employee?.capExpiry ?? null,
       professionalDriver: employee?.professionalDriver ?? false,
       workDays: (employee?.workDays ?? "12345").split(""),
+      vacationCounting: employee?.vacationCounting ?? "empresa",
+      personalDaysPerYear: employee?.personalDaysPerYear ?? 0,
       tachographCardExpiry: employee?.tachographCardExpiry ?? null,
       costsFrom: dayjs().startOf("month").format("YYYY-MM-DD"),
     },
@@ -78,6 +83,12 @@ export default function EmployeeForm({
     },
   });
   const isDriver = form.values.role === "conductor";
+  // Cómo cuenta la empresa las vacaciones, para explicar la opción «Como la empresa».
+  const [companyCounting, setCompanyCounting] = useState<"naturales" | "laborables" | null>(null);
+  useEffect(() => {
+    api.workSettings().then((s) => setCompanyCounting(s.vacationCounting)).catch(() => setCompanyCounting(null));
+  }, []);
+  const counting = form.values.vacationCounting === "empresa" ? companyCounting : form.values.vacationCounting;
   const costChanged = employee != null && toCents(form.values.monthlyCost) !== employee.monthlyCostCents;
 
   async function submit(v: FormValues) {
@@ -99,6 +110,8 @@ export default function EmployeeForm({
       capExpiry: v.professionalDriver ? v.capExpiry : null,
       professionalDriver: v.professionalDriver,
       workDays: [...v.workDays].sort().join(""),
+      vacationCounting: v.vacationCounting === "empresa" ? null : v.vacationCounting,
+      personalDaysPerYear: v.personalDaysPerYear === "" ? 0 : Number(v.personalDaysPerYear),
       tachographCardExpiry: v.professionalDriver ? v.tachographCardExpiry : null,
       costsFrom: costChanged ? v.costsFrom : null,
     };
@@ -147,12 +160,34 @@ export default function EmployeeForm({
           <DateInput label="Fecha de alta" {...dateProps} {...form.getInputProps("hireDate")} />
           <DateInput label="Fin de contrato" description="Si es temporal" {...dateProps} {...form.getInputProps("contractEnd")} />
           <NumberInput
-            label="Vacaciones al año"
-            description="30 naturales o 22 laborables (26 con sábados), según el calendario laboral"
+            label={counting ? `Vacaciones al año (días ${counting})` : "Vacaciones al año"}
+            description="Lo que diga su contrato o convenio"
             min={0}
             max={60}
             allowDecimal={false}
             {...form.getInputProps("vacationDaysPerYear")}
+          />
+          <Select
+            label="Cómo se cuentan sus vacaciones"
+            description="Naturales: todos los días. Laborables: sin días libres ni festivos."
+            data={[
+              {
+                value: "empresa",
+                label: companyCounting ? `Como la empresa (días ${companyCounting})` : "Como la empresa",
+              },
+              { value: "naturales", label: "Días naturales" },
+              { value: "laborables", label: "Días laborables" },
+            ]}
+            allowDeselect={false}
+            {...form.getInputProps("vacationCounting")}
+          />
+          <NumberInput
+            label="Asuntos propios al año"
+            description="Días de libre disposición del convenio (0 si no tiene)"
+            min={0}
+            max={30}
+            allowDecimal={false}
+            {...form.getInputProps("personalDaysPerYear")}
           />
         </SimpleGrid>
 

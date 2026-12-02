@@ -17,7 +17,7 @@ cada vehículo y si cada ruta sale rentable.
 | Gastos generales con factura adjunta, devoluciones y abonos, y gastos pagados con el efectivo de un trabajador; las multas sugieren el conductor de ese día | ✅ |
 | Trabajadores: contrato, coste, carnets con avisos, CAP y tarjeta de tacógrafo solo para conductores de camión, nóminas mensuales | ✅ |
 | Equipos (vehículo + conductor + ayudante, con historial y sustituciones de unos días) y trabajos especiales (grupos distintos o varios equipos juntos unos días) | ✅ |
-| Vacaciones, bajas y permisos con calendario y saldo anual; calendario laboral con festivos (nacionales de un clic, autonómicos y locales), días que trabaja cada uno (L–V, L–S…) y vacaciones en días naturales o laborables | ✅ |
+| Vacaciones, asuntos propios, permisos retribuidos (con los días que da la ley), bajas, nacimiento y permisos sin sueldo; calendario y saldos anuales; calendario laboral con festivos oficiales (Sevilla 2026–2027 de un clic, o nacionales y a mano), días que trabaja cada uno y vacaciones en días naturales o laborables (de la empresa o de cada trabajador) | ✅ |
 | Análisis: coste mensual por partida, por vehículo, por km, por categoría y por trabajador | ✅ |
 | Histórico de costes: subir una cuota o un sueldo, o dar de baja algo, no reescribe los meses pasados | ✅ |
 | Papelera: todo lo borrado se puede deshacer al momento o recuperar durante 90 días | ✅ |
