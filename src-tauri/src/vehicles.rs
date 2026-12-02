@@ -36,6 +36,8 @@ pub struct VehicleInput {
     pub insurance_company: Option<String>,
     pub insurance_due: Option<String>,
     pub insurance_annual_cents: Option<i64>,
+    /// Lleva tacógrafo (camiones de más de 3.500 kg). Si no, no se pide ni se avisa de su revisión.
+    pub has_tachograph: bool,
     pub tachograph_due: Option<String>,
     pub notes: Option<String>,
     /// Si cambian la cuota/letra o el seguro, desde qué fecha valen los importes nuevos
@@ -98,6 +100,7 @@ pub struct Vehicle {
     pub insurance_company: Option<String>,
     pub insurance_due: Option<String>,
     pub insurance_annual_cents: Option<i64>,
+    pub has_tachograph: bool,
     pub tachograph_due: Option<String>,
     pub notes: Option<String>,
     pub active: bool,
@@ -121,7 +124,7 @@ const COLUMNS: &str = "id, plate, brand, model, kind, ownership, monthly_cost_ce
     registration_date, contract_start, contract_end, contract_km_per_year, itv_due, \
     insurance_company, insurance_due, insurance_annual_cents, tachograph_due, notes, \
     active, created_at, updated_at, fuel_type, vin, mma_kg, purchase_date, purchase_price_cents, \
-    deactivated_on";
+    deactivated_on, has_tachograph";
 
 fn from_row(r: &Row) -> rusqlite::Result<Vehicle> {
     Ok(Vehicle {
@@ -149,6 +152,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Vehicle> {
         notes: r.get(16)?,
         active: r.get(17)?,
         deactivated_on: r.get(25)?,
+        has_tachograph: r.get(26)?,
         created_at: r.get(18)?,
         updated_at: r.get(19)?,
     })
@@ -227,7 +231,12 @@ fn validate(input: VehicleInput) -> AppResult<VehicleInput> {
         insurance_company: clean(input.insurance_company),
         insurance_due: clean_date(input.insurance_due, "vencimiento del seguro")?,
         insurance_annual_cents: input.insurance_annual_cents,
-        tachograph_due: clean_date(input.tachograph_due, "revisión del tacógrafo")?,
+        has_tachograph: input.has_tachograph,
+        tachograph_due: if input.has_tachograph {
+            clean_date(input.tachograph_due, "revisión del tacógrafo")?
+        } else {
+            None
+        },
         notes: clean(input.notes),
         costs_from: clean_date(input.costs_from, "fecha de los nuevos importes")?,
     })
@@ -295,15 +304,15 @@ pub fn create(conn: &Connection, input: VehicleInput, current_km: Option<i64>) -
         "INSERT INTO vehicles (plate, brand, model, kind, ownership, monthly_cost_cents, \
          registration_date, contract_start, contract_end, contract_km_per_year, itv_due, \
          insurance_company, insurance_due, insurance_annual_cents, tachograph_due, notes, \
-         fuel_type, vin, mma_kg, purchase_date, purchase_price_cents) \
+         fuel_type, vin, mma_kg, purchase_date, purchase_price_cents, has_tachograph) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
-         ?17, ?18, ?19, ?20, ?21)",
+         ?17, ?18, ?19, ?20, ?21, ?22)",
         params![
             v.plate, v.brand, v.model, v.kind, v.ownership, v.monthly_cost_cents,
             v.registration_date, v.contract_start, v.contract_end, v.contract_km_per_year,
             v.itv_due, v.insurance_company, v.insurance_due, v.insurance_annual_cents,
             v.tachograph_due, v.notes, v.fuel_type, v.vin, v.mma_kg, v.purchase_date,
-            v.purchase_price_cents
+            v.purchase_price_cents, v.has_tachograph
         ],
     )?;
     let id = tx.last_insert_rowid();
@@ -348,14 +357,14 @@ pub fn update(conn: &Connection, id: i64, input: VehicleInput) -> AppResult<Vehi
          contract_end = ?9, contract_km_per_year = ?10, itv_due = ?11, \
          insurance_company = ?12, insurance_due = ?13, insurance_annual_cents = ?14, \
          tachograph_due = ?15, notes = ?16, fuel_type = ?17, vin = ?18, mma_kg = ?19, \
-         purchase_date = ?20, purchase_price_cents = ?21, \
-         updated_at = datetime('now', 'localtime') WHERE id = ?22",
+         purchase_date = ?20, purchase_price_cents = ?21, has_tachograph = ?22, \
+         updated_at = datetime('now', 'localtime') WHERE id = ?23",
         params![
             v.plate, v.brand, v.model, v.kind, v.ownership, v.monthly_cost_cents,
             v.registration_date, v.contract_start, v.contract_end, v.contract_km_per_year,
             v.itv_due, v.insurance_company, v.insurance_due, v.insurance_annual_cents,
             v.tachograph_due, v.notes, v.fuel_type, v.vin, v.mma_kg, v.purchase_date,
-            v.purchase_price_cents, id
+            v.purchase_price_cents, v.has_tachograph, id
         ],
     )?;
     tx.commit()?;
@@ -410,6 +419,7 @@ pub mod tests {
             insurance_company: None,
             insurance_due: None,
             insurance_annual_cents: None,
+            has_tachograph: false,
             tachograph_due: None,
             notes: Some("   ".into()),
             costs_from: None,
@@ -519,5 +529,19 @@ pub mod tests {
         set_active(&conn, v.id, false, None).unwrap();
         assert!(list(&conn, false).unwrap().is_empty());
         assert_eq!(list(&conn, true).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn tachograph_is_opt_in() {
+        let conn = open_in_memory().unwrap();
+        let mut input = sample("1234BCD");
+        input.tachograph_due = Some("2027-01-01".into());
+        // Sin tacógrafo, la fecha de revisión no se guarda (ni avisa).
+        assert_eq!(create(&conn, input.clone(), None).unwrap().tachograph_due, None);
+        input.plate = "5678BCD".into();
+        input.has_tachograph = true;
+        let v = create(&conn, input, None).unwrap();
+        assert!(v.has_tachograph);
+        assert_eq!(v.tachograph_due.as_deref(), Some("2027-01-01"));
     }
 }

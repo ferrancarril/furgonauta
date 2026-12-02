@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActionIcon,
   Alert,
+  Badge,
   Button,
   Card,
   Group,
@@ -171,10 +172,18 @@ export default function DailyKmPage() {
                       </Text>
                     </Table.Td>
                     <Table.Td className="num">
-                      <Text size="sm">{fmtKm(r.previousKm)}</Text>
-                      <Text size="xs" c="dimmed">
-                        {r.previousDate ? fmtDate(r.previousDate) : "sin lecturas"}
-                      </Text>
+                      {r.reset ? (
+                        <Badge size="sm" color="orange" variant="light">
+                          Cuentakilómetros nuevo
+                        </Badge>
+                      ) : (
+                        <>
+                          <Text size="sm">{fmtKm(r.previousKm)}</Text>
+                          <Text size="xs" c="dimmed">
+                            {r.previousDate ? fmtDate(r.previousDate) : "sin lecturas"}
+                          </Text>
+                        </>
+                      )}
                     </Table.Td>
                     <Table.Td>
                       <NumberInput
@@ -208,9 +217,14 @@ export default function DailyKmPage() {
                       {delta == null ? (
                         <Text c="dimmed">—</Text>
                       ) : negative ? (
-                        <Text c="red" fw={600} size="sm">
-                          Menor que la anterior
-                        </Text>
+                        <>
+                          <Text c="red" fw={600} size="sm">
+                            Menor que la anterior
+                          </Text>
+                          <Text size="xs" c="dimmed">
+                            ¿Cuentakilómetros nuevo? Vehículos → menú → Reiniciar
+                          </Text>
+                        </>
                       ) : (
                         <Group gap={6} justify="flex-end" wrap="nowrap">
                           {suspicious && (

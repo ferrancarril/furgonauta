@@ -12,8 +12,10 @@ pub struct Reading {
     pub id: i64,
     pub reading_date: String,
     pub km: i64,
-    /// Km recorridos desde la lectura anterior.
+    /// Km recorridos desde la lectura anterior (None si es la primera o un reinicio).
     pub delta: Option<i64>,
+    /// En esta lectura se cambió o se puso a cero el cuentakilómetros.
+    pub reset: bool,
 }
 
 /// Una fila de la hoja diaria: un vehículo activo con sus lecturas alrededor de la fecha.
@@ -29,6 +31,8 @@ pub struct DailyRow {
     pub previous_date: Option<String>,
     pub next_km: Option<i64>,
     pub next_date: Option<String>,
+    /// La lectura de ese día es un reinicio del cuentakilómetros.
+    pub reset: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]
@@ -58,11 +62,11 @@ pub fn month_bounds(d: NaiveDate) -> (NaiveDate, NaiveDate) {
 pub fn last_reading(conn: &Connection, vehicle_id: i64) -> AppResult<Option<Reading>> {
     Ok(conn
         .query_row(
-            "SELECT id, reading_date, km FROM odometer_readings WHERE vehicle_id = ?1 \
+            "SELECT id, reading_date, km, reset FROM odometer_readings WHERE vehicle_id = ?1 \
              ORDER BY reading_date DESC LIMIT 1",
             [vehicle_id],
             |r| {
-                Ok(Reading { id: r.get(0)?, reading_date: r.get(1)?, km: r.get(2)?, delta: None })
+                Ok(Reading { id: r.get(0)?, reading_date: r.get(1)?, km: r.get(2)?, delta: None, reset: r.get(3)? })
             },
         )
         .optional()?)
@@ -72,44 +76,55 @@ pub fn last_reading(conn: &Connection, vehicle_id: i64) -> AppResult<Option<Read
 /// anterior al periodo o, si no hay, la primera lectura dentro del periodo.
 pub fn km_between(conn: &Connection, vehicle_id: i64, from: NaiveDate, to: NaiveDate) -> AppResult<i64> {
     let (from, to) = (iso(from), iso(to));
-    let (min_in, max_in): (Option<i64>, Option<i64>) = conn.query_row(
-        "SELECT MIN(km), MAX(km) FROM odometer_readings \
-         WHERE vehicle_id = ?1 AND reading_date BETWEEN ?2 AND ?3",
-        params![vehicle_id, from, to],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+    // La última lectura anterior al periodo (punto de partida) y todas las del periodo.
+    let mut stmt = conn.prepare(
+        "SELECT reading_date, km, reset FROM odometer_readings WHERE vehicle_id = ?1 \
+         AND reading_date <= ?3 AND reading_date >= COALESCE( \
+           (SELECT MAX(reading_date) FROM odometer_readings WHERE vehicle_id = ?1 AND reading_date < ?2), ?2) \
+         ORDER BY reading_date",
     )?;
-    let Some(end) = max_in else { return Ok(0) };
-    let before: Option<i64> = conn.query_row(
-        "SELECT MAX(km) FROM odometer_readings WHERE vehicle_id = ?1 AND reading_date < ?2",
-        params![vehicle_id, from],
-        |r| r.get(0),
-    )?;
-    let start = before.or(min_in).unwrap_or(end);
-    Ok((end - start).max(0))
+    let readings = stmt
+        .query_map(params![vehicle_id, from, to], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<Vec<(String, i64, bool)>>>()?;
+    if !readings.iter().any(|(d, _, _)| *d >= from) {
+        return Ok(0);
+    }
+    Ok(traveled(readings.iter().map(|(_, km, reset)| (*km, *reset))))
+}
+
+/// Suma los km entre lecturas consecutivas. En un reinicio del cuentakilómetros no se cuenta el
+/// salto (el contador vuelve a empezar), solo lo que se recorre a partir de ahí.
+fn traveled(readings: impl Iterator<Item = (i64, bool)>) -> i64 {
+    let mut total = 0;
+    let mut previous: Option<i64> = None;
+    for (km, reset) in readings {
+        if let (Some(p), false) = (previous, reset) {
+            total += (km - p).max(0);
+        }
+        previous = Some(km);
+    }
+    total
 }
 
 /// Ritmo anual estimado según las lecturas de los últimos 90 días.
 /// None si no hay al menos 14 días de datos.
 pub fn yearly_pace(conn: &Connection, vehicle_id: i64, now: NaiveDate) -> AppResult<Option<i64>> {
     let since = iso(now - Duration::days(90));
-    let first: Option<(String, i64)> = conn
-        .query_row(
-            "SELECT reading_date, km FROM odometer_readings WHERE vehicle_id = ?1 \
-             AND reading_date >= ?2 ORDER BY reading_date ASC LIMIT 1",
-            params![vehicle_id, since],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()?;
-    let last = last_reading(conn, vehicle_id)?;
-    let (Some((first_date, first_km)), Some(last)) = (first, last) else {
+    let mut stmt = conn.prepare(
+        "SELECT reading_date, km, reset FROM odometer_readings WHERE vehicle_id = ?1 \
+         AND reading_date >= ?2 ORDER BY reading_date",
+    )?;
+    let readings = stmt
+        .query_map(params![vehicle_id, since], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<Vec<(String, i64, bool)>>>()?;
+    let (Some(first), Some(last)) = (readings.first(), readings.last()) else {
         return Ok(None);
     };
-    let days = (parse_date(&last.reading_date, "lectura")? - parse_date(&first_date, "lectura")?)
-        .num_days();
+    let days = (parse_date(&last.0, "lectura")? - parse_date(&first.0, "lectura")?).num_days();
     if days < 14 {
         return Ok(None);
     }
-    Ok(Some((last.km - first_km) * 365 / days))
+    Ok(Some(traveled(readings.iter().map(|(_, km, reset)| (*km, *reset))) * 365 / days))
 }
 
 pub fn daily_sheet(conn: &Connection, date: &str) -> AppResult<Vec<DailyRow>> {
@@ -117,7 +132,9 @@ pub fn daily_sheet(conn: &Connection, date: &str) -> AppResult<Vec<DailyRow>> {
     let mut stmt = conn.prepare(
         "SELECT v.id, v.plate, v.brand, v.model, \
            (SELECT km FROM odometer_readings WHERE vehicle_id = v.id AND reading_date = ?1), \
-           p.km, p.reading_date, n.km, n.reading_date \
+           p.km, p.reading_date, n.km, n.reading_date, \
+           COALESCE((SELECT reset FROM odometer_readings WHERE vehicle_id = v.id AND reading_date = ?1), 0), \
+           COALESCE(n.reset, 0) \
          FROM vehicles v \
          LEFT JOIN odometer_readings p ON p.id = ( \
            SELECT id FROM odometer_readings WHERE vehicle_id = v.id AND reading_date < ?1 \
@@ -129,16 +146,20 @@ pub fn daily_sheet(conn: &Connection, date: &str) -> AppResult<Vec<DailyRow>> {
     )?;
     let rows = stmt
         .query_map([date], |r| {
+            // Un reinicio corta la comparación: ni con la anterior (si es de este día) ni con la
+            // siguiente (si la siguiente es el reinicio).
+            let (reset, next_reset): (bool, bool) = (r.get(9)?, r.get(10)?);
             Ok(DailyRow {
                 vehicle_id: r.get(0)?,
                 plate: r.get(1)?,
                 brand: r.get(2)?,
                 model: r.get(3)?,
                 km: r.get(4)?,
-                previous_km: r.get(5)?,
-                previous_date: r.get(6)?,
-                next_km: r.get(7)?,
-                next_date: r.get(8)?,
+                previous_km: if reset { None } else { r.get(5)? },
+                previous_date: if reset { None } else { r.get(6)? },
+                next_km: if next_reset { None } else { r.get(7)? },
+                next_date: if next_reset { None } else { r.get(8)? },
+                reset,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -165,46 +186,16 @@ pub fn save_daily(conn: &Connection, date: &str, entries: &[ReadingEntry]) -> Ap
             )?;
             continue;
         };
-        if km < 0 {
-            return Err(AppError::validation(format!("{plate}: los km no pueden ser negativos")));
-        }
-
-        let previous: Option<(String, i64)> = tx
+        // Si ese día ya es un reinicio del cuentakilómetros, corregir los km lo mantiene.
+        let is_reset: bool = tx
             .query_row(
-                "SELECT reading_date, km FROM odometer_readings WHERE vehicle_id = ?1 \
-                 AND reading_date < ?2 ORDER BY reading_date DESC LIMIT 1",
+                "SELECT reset FROM odometer_readings WHERE vehicle_id = ?1 AND reading_date = ?2",
                 params![entry.vehicle_id, date],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| r.get(0),
             )
-            .optional()?;
-        if let Some((prev_date, prev_km)) = previous {
-            if km < prev_km {
-                return Err(AppError::validation(format!(
-                    "{plate}: {} km es menos que la lectura del {} ({} km)",
-                    fmt_thousands(km),
-                    fmt_date(&prev_date),
-                    fmt_thousands(prev_km)
-                )));
-            }
-        }
-        let next: Option<(String, i64)> = tx
-            .query_row(
-                "SELECT reading_date, km FROM odometer_readings WHERE vehicle_id = ?1 \
-                 AND reading_date > ?2 ORDER BY reading_date ASC LIMIT 1",
-                params![entry.vehicle_id, date],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        if let Some((next_date, next_km)) = next {
-            if km > next_km {
-                return Err(AppError::validation(format!(
-                    "{plate}: {} km es más que la lectura posterior del {} ({} km)",
-                    fmt_thousands(km),
-                    fmt_date(&next_date),
-                    fmt_thousands(next_km)
-                )));
-            }
-        }
+            .optional()?
+            .unwrap_or(false);
+        check_neighbours(&tx, entry.vehicle_id, &plate, date, km, is_reset)?;
 
         tx.execute(
             "INSERT INTO odometer_readings (vehicle_id, reading_date, km) VALUES (?1, ?2, ?3) \
@@ -216,19 +207,87 @@ pub fn save_daily(conn: &Connection, date: &str, entries: &[ReadingEntry]) -> Ap
     Ok(())
 }
 
+/// Los km de una lectura no pueden bajar respecto a la anterior ni pasar de la siguiente, salvo
+/// que entre medias haya un reinicio del cuentakilómetros.
+fn check_neighbours(conn: &Connection, vehicle_id: i64, plate: &str, date: &str, km: i64, is_reset: bool) -> AppResult<()> {
+    if km < 0 {
+        return Err(AppError::validation(format!("{plate}: los km no pueden ser negativos")));
+    }
+    let neighbour = |sql: &str| -> AppResult<Option<(String, i64, bool)>> {
+        Ok(conn
+            .query_row(sql, params![vehicle_id, date], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()?)
+    };
+    let previous = neighbour(
+        "SELECT reading_date, km, reset FROM odometer_readings WHERE vehicle_id = ?1 \
+         AND reading_date < ?2 ORDER BY reading_date DESC LIMIT 1",
+    )?;
+    if let (Some((prev_date, prev_km, _)), false) = (previous, is_reset) {
+        if km < prev_km {
+            return Err(AppError::validation(format!(
+                "{plate}: {} km es menos que la lectura del {} ({} km). Si se ha cambiado o puesto a \
+                 cero el cuentakilómetros, usa «Reiniciar cuentakilómetros» en el menú del vehículo.",
+                fmt_thousands(km),
+                fmt_date(&prev_date),
+                fmt_thousands(prev_km)
+            )));
+        }
+    }
+    let next = neighbour(
+        "SELECT reading_date, km, reset FROM odometer_readings WHERE vehicle_id = ?1 \
+         AND reading_date > ?2 ORDER BY reading_date ASC LIMIT 1",
+    )?;
+    if let Some((next_date, next_km, false)) = next {
+        if km > next_km {
+            return Err(AppError::validation(format!(
+                "{plate}: {} km es más que la lectura posterior del {} ({} km)",
+                fmt_thousands(km),
+                fmt_date(&next_date),
+                fmt_thousands(next_km)
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Reinicio del cuentakilómetros (cambio de cuadro, avería, puesta a cero): apunta la lectura del
+/// nuevo contador ese día. Los km de antes se conservan y el salto no cuenta como recorrido.
+pub fn reset_odometer(conn: &Connection, vehicle_id: i64, date: &str, km: i64) -> AppResult<Reading> {
+    if parse_date(date, "fecha")? > today() {
+        return Err(AppError::validation("No se pueden apuntar lecturas de días futuros"));
+    }
+    let plate: String = conn
+        .query_row("SELECT plate FROM vehicles WHERE id = ?1", [vehicle_id], |r| r.get(0))
+        .optional()?
+        .ok_or(AppError::NotFound)?;
+    check_neighbours(conn, vehicle_id, &plate, date, km, true)?;
+    conn.execute(
+        "INSERT INTO odometer_readings (vehicle_id, reading_date, km, reset) VALUES (?1, ?2, ?3, 1) \
+         ON CONFLICT (vehicle_id, reading_date) DO UPDATE SET km = excluded.km, reset = 1",
+        params![vehicle_id, date, km],
+    )?;
+    Ok(conn.query_row(
+        "SELECT id, reading_date, km, reset FROM odometer_readings WHERE vehicle_id = ?1 AND reading_date = ?2",
+        params![vehicle_id, date],
+        |r| Ok(Reading { id: r.get(0)?, reading_date: r.get(1)?, km: r.get(2)?, delta: None, reset: r.get(3)? }),
+    )?)
+}
+
 /// Historial de lecturas de un vehículo, la más reciente primero.
 pub fn history(conn: &Connection, vehicle_id: i64) -> AppResult<Vec<Reading>> {
     let mut stmt = conn.prepare(
-        "SELECT id, reading_date, km FROM odometer_readings WHERE vehicle_id = ?1 \
+        "SELECT id, reading_date, km, reset FROM odometer_readings WHERE vehicle_id = ?1 \
          ORDER BY reading_date ASC",
     )?;
     let mut readings = stmt
         .query_map([vehicle_id], |r| {
-            Ok(Reading { id: r.get(0)?, reading_date: r.get(1)?, km: r.get(2)?, delta: None })
+            Ok(Reading { id: r.get(0)?, reading_date: r.get(1)?, km: r.get(2)?, delta: None, reset: r.get(3)? })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for i in 1..readings.len() {
-        readings[i].delta = Some(readings[i].km - readings[i - 1].km);
+        if !readings[i].reset {
+            readings[i].delta = Some(readings[i].km - readings[i - 1].km);
+        }
     }
     readings.reverse();
     Ok(readings)
@@ -356,5 +415,39 @@ mod tests {
         put(&conn, a.id, "2026-11-30", 13_650);
         // 3.650 km en 29 días -> ~45.939 km/año
         assert_eq!(yearly_pace(&conn, a.id, d("2026-11-30")).unwrap(), Some(45_939));
+    }
+
+    #[test]
+    fn odometer_reset_starts_a_new_count_without_losing_km() {
+        let conn = open_in_memory().unwrap();
+        let a = create(&conn, sample("1111AAA"), None).unwrap();
+        put(&conn, a.id, "2026-03-01", 250_000);
+        put(&conn, a.id, "2026-03-10", 251_000);
+        // Sin reinicio, bajar los km no se deja y el mensaje explica qué hacer.
+        let err = save_daily(&conn, "2026-03-11", &[ReadingEntry { vehicle_id: a.id, km: Some(5) }]).unwrap_err();
+        assert!(err.to_string().contains("Reiniciar cuentakilómetros"), "{err}");
+
+        // Cuadro nuevo el día 11 con 5 km; luego sigue contando desde ahí.
+        let r = reset_odometer(&conn, a.id, "2026-03-11", 5).unwrap();
+        assert!(r.reset);
+        save_daily(&conn, "2026-03-20", &[ReadingEntry { vehicle_id: a.id, km: Some(805) }]).unwrap();
+        // Una lectura normal después del reinicio no puede bajar de él.
+        assert!(save_daily(&conn, "2026-03-15", &[ReadingEntry { vehicle_id: a.id, km: Some(1) }]).is_err());
+        // Ni un reinicio puede quedar por encima de la lectura siguiente.
+        assert!(reset_odometer(&conn, a.id, "2026-03-19", 900).is_err());
+
+        // 1.000 km antes del cambio + 800 después; el salto de 251.000 a 5 no cuenta.
+        assert_eq!(km_between(&conn, a.id, d("2026-03-01"), d("2026-03-31")).unwrap(), 1_800);
+        let h = history(&conn, a.id).unwrap();
+        assert_eq!((h[0].km, h[0].delta), (805, Some(800)));
+        assert_eq!((h[1].reset, h[1].delta), (true, None));
+
+        // En la hoja del día del reinicio no se compara con la lectura anterior, y corregir los km
+        // de ese día mantiene el reinicio.
+        let sheet = daily_sheet(&conn, "2026-03-11").unwrap();
+        assert_eq!((sheet[0].reset, sheet[0].previous_km), (true, None));
+        save_daily(&conn, "2026-03-11", &[ReadingEntry { vehicle_id: a.id, km: Some(6) }]).unwrap();
+        assert!(history(&conn, a.id).unwrap()[1].reset);
+        assert!(reset_odometer(&conn, a.id, "2099-01-01", 0).is_err());
     }
 }

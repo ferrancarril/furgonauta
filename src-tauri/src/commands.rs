@@ -20,6 +20,7 @@ use crate::expenses::{self, Expense, ExpenseInput};
 use crate::exports::{self, GestoriaPackage};
 use crate::imports::{self, ImportPreview, ImportResult};
 use crate::fuel::{self, CashBalance, CashMovementInput, FuelSummary, LedgerEntry, Ticket, TicketInput};
+use crate::special_jobs::{self, SpecialJob, SpecialJobInput};
 use crate::teams::{self, Team, TeamInput};
 use crate::trash::{self, TrashItem};
 use crate::odometer::{self, DailyRow, Reading, ReadingEntry};
@@ -109,6 +110,11 @@ pub fn vehicle_readings(state: State<AppState>, vehicle_id: i64) -> AppResult<Ve
 #[tauri::command(async)]
 pub fn delete_reading(state: State<AppState>, id: i64) -> AppResult<i64> {
     odometer::delete(&*db(&state)?, id)
+}
+
+#[tauri::command(async)]
+pub fn reset_odometer(state: State<AppState>, vehicle_id: i64, date: String, km: i64) -> AppResult<Reading> {
+    odometer::reset_odometer(&*db(&state)?, vehicle_id, &date, km)
 }
 
 // --- Trabajadores ---------------------------------------------------------
@@ -289,6 +295,28 @@ pub fn end_team(state: State<AppState>, id: i64, end_date: String) -> AppResult<
 #[tauri::command(async)]
 pub fn delete_team(state: State<AppState>, id: i64) -> AppResult<i64> {
     teams::delete(&*db(&state)?, id)
+}
+
+// --- Trabajos especiales ---------------------------------------------------
+
+#[tauri::command(async)]
+pub fn list_special_jobs(state: State<AppState>, include_past: bool) -> AppResult<Vec<SpecialJob>> {
+    special_jobs::list(&*db(&state)?, include_past)
+}
+
+#[tauri::command(async)]
+pub fn create_special_job(state: State<AppState>, input: SpecialJobInput) -> AppResult<SpecialJob> {
+    special_jobs::create(&*db(&state)?, input)
+}
+
+#[tauri::command(async)]
+pub fn update_special_job(state: State<AppState>, id: i64, input: SpecialJobInput) -> AppResult<SpecialJob> {
+    special_jobs::update(&*db(&state)?, id, input)
+}
+
+#[tauri::command(async)]
+pub fn delete_special_job(state: State<AppState>, id: i64) -> AppResult<i64> {
+    special_jobs::delete(&*db(&state)?, id)
 }
 
 // --- Vacaciones y bajas ---------------------------------------------------

@@ -60,6 +60,7 @@ pub fn seed_if_empty(conn: &Connection) -> AppResult<()> {
         insurance_company: Some("Mapfre".into()),
         insurance_due: rel(160),
         insurance_annual_cents: None,
+        has_tachograph: false,
         tachograph_due: None,
         notes: None,
         costs_from: None,
@@ -115,6 +116,7 @@ pub fn seed_if_empty(conn: &Connection) -> AppResult<()> {
                 purchase_date: Some("2018-06-15".into()),
                 purchase_price_cents: Some(5_400_000),
                 itv_due: rel(90),
+                has_tachograph: true,
                 tachograph_due: rel(20),
                 insurance_annual_cents: Some(210_000),
                 ..base("9034LTR", "Iveco", "Eurocargo 75E")
@@ -215,6 +217,7 @@ pub fn seed_if_empty(conn: &Connection) -> AppResult<()> {
                 vacation_days_per_year: 30,
                 license_types: Some(if driver { "B, C" } else { "B" }.into()),
                 license_expiry: driver.then(|| iso(now + Duration::days(300 + i as i64 * 40))),
+                professional_driver: driver,
                 cap_expiry: driver.then(|| if i == 1 { rel(18) } else { rel(500 + i as i64 * 30) }).flatten(),
                 tachograph_card_expiry: driver
                     .then(|| if i == 3 { rel(-2) } else { rel(200 + i as i64 * 50) })
@@ -259,6 +262,22 @@ pub fn seed_if_empty(conn: &Connection) -> AppResult<()> {
             },
         )?;
     }
+
+    // --- Un trabajo especial: dos equipos juntos en una mudanza grande ------------------------
+    crate::special_jobs::create(
+        tx,
+        crate::special_jobs::SpecialJobInput {
+            name: "Mudanza de oficinas".into(),
+            start_date: rel(14).unwrap(),
+            end_date: rel(15).unwrap(),
+            vehicles: vec![
+                crate::special_jobs::JobVehicleInput { vehicle_id: vehicle_ids[0], driver_id: Some(employee_ids[0]) },
+                crate::special_jobs::JobVehicleInput { vehicle_id: vehicle_ids[1], driver_id: Some(employee_ids[1]) },
+            ],
+            people: vec![employee_ids[6], employee_ids[7]],
+            notes: Some("Cliente: oficinas del polígono, 3.ª planta".into()),
+        },
+    )?;
 
     // --- Combustible: 50 € en mano, ticket y devolución del cambio --------------------------
     let bulk = crate::util::Atomic::begin(conn)?;

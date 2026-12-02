@@ -19,6 +19,7 @@ const TABLES: &[&str] = &[
     "teams",
     "odometer_readings",
     "documents",
+    "special_jobs",
 ];
 
 /// Días que se guardan los elementos borrados antes de eliminarlos del todo.

@@ -16,6 +16,7 @@ mod imports;
 mod odometer;
 mod seed;
 mod settings;
+mod special_jobs;
 mod teams;
 mod trash;
 mod util;
@@ -135,6 +136,7 @@ pub fn run() {
             commands::save_daily_readings,
             commands::vehicle_readings,
             commands::delete_reading,
+            commands::reset_odometer,
             commands::list_employees,
             commands::create_employee,
             commands::update_employee,
@@ -166,6 +168,10 @@ pub fn run() {
             commands::update_team,
             commands::end_team,
             commands::delete_team,
+            commands::list_special_jobs,
+            commands::create_special_job,
+            commands::update_special_job,
+            commands::delete_special_job,
             commands::list_absences,
             commands::create_absence,
             commands::update_absence,

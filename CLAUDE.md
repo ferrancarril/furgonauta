@@ -84,7 +84,16 @@ installer (uploaded as an artifact). Pushing a tag `vX.Y.Z` also creates a GitHu
 - **Deleting goes through the trash:** `trash::delete(conn, table, id, summary)` stores the whole row
   as JSON and returns a trash id that the UI uses for "Deshacer". Only tables in `trash::TABLES` can
   be trashed. `trash::purge` deletes rows and attachment files after `KEEP_DAYS` (90); a new table
-  with files must be added to the purge list in `lib.rs`.
+  with files must be added to the purge list in `lib.rs`. Restore only writes the columns present
+  in the saved JSON, so a column added later must have a default. That's why multi-part records
+  such as `special_jobs` keep their members as JSON columns rather than child tables.
+- **Who works where on a date:** regular `teams` (vehicle + driver + optional helper; a team with an
+  end date is a substitution that splits the overlapping regular teams) and `special_jobs` (any
+  people and vehicles for a date range, never touching regular teams). Use
+  `teams::of_vehicle_on`, which gives a special job priority over the regular team.
+- **Odometer:** a reading with `reset = 1` starts a new count. Never compute distance as
+  max − min. Use `odometer::km_between`, which adds up the gaps between consecutive readings and
+  skips the jump at a reset.
 - **Files** (ticket and expense photos, archived documents) live under `adjuntos/{tickets,gastos,documentos}`
   in the data folder, referenced by file name in the DB. Backup zips use `/` paths so they restore on
   any OS.

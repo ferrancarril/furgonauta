@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Button, Divider, Group, NumberInput, Select, SimpleGrid, Stack, Text, TextInput, Textarea } from "@mantine/core";
+import { Alert, Button, Divider, Group, NumberInput, Select, SimpleGrid, Stack, Switch, Text, TextInput, Textarea } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
 import { useForm } from "@mantine/form";
 import dayjs from "dayjs";
@@ -22,6 +22,7 @@ interface FormValues {
   licenseTypes: string;
   licenseExpiry: string | null;
   capExpiry: string | null;
+  professionalDriver: boolean;
   tachographCardExpiry: string | null;
   costsFrom: string | null;
 }
@@ -54,6 +55,7 @@ export default function EmployeeForm({
       licenseTypes: employee?.licenseTypes ?? "",
       licenseExpiry: employee?.licenseExpiry ?? null,
       capExpiry: employee?.capExpiry ?? null,
+      professionalDriver: employee?.professionalDriver ?? false,
       tachographCardExpiry: employee?.tachographCardExpiry ?? null,
       costsFrom: dayjs().startOf("month").format("YYYY-MM-DD"),
     },
@@ -78,8 +80,9 @@ export default function EmployeeForm({
       vacationDaysPerYear: v.vacationDaysPerYear === "" ? 30 : Number(v.vacationDaysPerYear),
       licenseTypes: v.licenseTypes || null,
       licenseExpiry: v.licenseExpiry,
-      capExpiry: v.capExpiry,
-      tachographCardExpiry: v.tachographCardExpiry,
+      capExpiry: v.professionalDriver ? v.capExpiry : null,
+      professionalDriver: v.professionalDriver,
+      tachographCardExpiry: v.professionalDriver ? v.tachographCardExpiry : null,
       costsFrom: costChanged ? v.costsFrom : null,
     };
     try {
@@ -156,9 +159,23 @@ export default function EmployeeForm({
         <SimpleGrid cols={2} style={{ alignItems: "end" }}>
           <TextInput label="Permisos de conducir" placeholder="B, C, C+E" {...form.getInputProps("licenseTypes")} />
           <DateInput label="Caducidad del carnet" {...dateProps} {...form.getInputProps("licenseExpiry")} />
-          <DateInput label="Caducidad del CAP" {...dateProps} {...form.getInputProps("capExpiry")} />
-          <DateInput label="Caducidad de la tarjeta de tacógrafo" {...dateProps} {...form.getInputProps("tachographCardExpiry")} />
+          {form.values.professionalDriver && (
+            <>
+              <DateInput
+                label="Caducidad del CAP"
+                description="Certificado de Aptitud Profesional (se renueva cada 5 años)"
+                {...dateProps}
+                {...form.getInputProps("capExpiry")}
+              />
+              <DateInput label="Caducidad de la tarjeta de tacógrafo" {...dateProps} {...form.getInputProps("tachographCardExpiry")} />
+            </>
+          )}
         </SimpleGrid>
+        <Switch
+          label="Conduce camiones de más de 3.500 kg"
+          description="Entonces necesita CAP y tarjeta de tacógrafo. Si no, no se piden ni se avisa de ellos."
+          {...form.getInputProps("professionalDriver", { type: "checkbox" })}
+        />
         {isDriver && (
           <Text size="xs" c="dimmed" mt={-6}>
             Se avisará en el inicio 30 días antes de que caduque cualquiera de estos documentos.

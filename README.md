@@ -10,13 +10,13 @@ cada vehículo y si cada ruta sale rentable.
 
 | Módulo | Estado |
 |---|---|
-| Vehículos: renting/leasing/propio, combustible, bastidor, MMA, compra y financiación (letra y última cuota), seguro, ITV, tacógrafo | ✅ |
-| Kilometraje diario (validación, km/mes, ritmo frente a km contratados) | ✅ |
+| Vehículos: renting/leasing/propio, combustible, bastidor, MMA, compra y financiación (letra y última cuota), seguro, ITV y tacógrafo (solo si lo lleva) | ✅ |
+| Kilometraje diario (validación, km/mes, ritmo frente a km contratados, reinicio del cuentakilómetros con doble confirmación) | ✅ |
 | Panel de inicio con avisos pulsables (vencimientos, documentos, copias, nóminas sin apuntar, equipos incompletos) y bienvenida la primera vez | ✅ |
 | Combustible: tickets con foto/PDF pagados en efectivo (del dinero entregado a un trabajador), con tarjeta o por el jefe; consumo por vehículo | ✅ |
 | Gastos generales con factura adjunta, devoluciones y abonos, y gastos pagados con el efectivo de un trabajador; las multas sugieren el conductor de ese día | ✅ |
-| Trabajadores: contrato, coste, carnets/CAP/tarjeta con avisos, nóminas mensuales | ✅ |
-| Equipos (vehículo + conductor + ayudante, con historial y sustituciones de unos días) | ✅ |
+| Trabajadores: contrato, coste, carnets con avisos, CAP y tarjeta de tacógrafo solo para conductores de camión, nóminas mensuales | ✅ |
+| Equipos (vehículo + conductor + ayudante, con historial y sustituciones de unos días) y trabajos especiales (grupos distintos o varios equipos juntos unos días) | ✅ |
 | Vacaciones, bajas y permisos con calendario y saldo anual | ✅ |
 | Análisis: coste mensual por partida, por vehículo, por km, por categoría y por trabajador | ✅ |
 | Histórico de costes: subir una cuota o un sueldo, o dar de baja algo, no reescribe los meses pasados | ✅ |
@@ -142,7 +142,8 @@ src-tauri/            Backend (Rust)
   src/vehicles.rs     Vehículos y su histórico de costes
   src/odometer.rs     Lecturas de kilometraje
   src/employees.rs    Trabajadores, histórico de costes y nóminas
-  src/teams.rs        Equipos
+  src/teams.rs        Equipos habituales
+  src/special_jobs.rs Trabajos especiales
   src/absences.rs     Vacaciones, bajas y permisos
   src/fuel.rs         Combustible: tickets, efectivo y resumen
   src/expenses.rs     Gastos generales

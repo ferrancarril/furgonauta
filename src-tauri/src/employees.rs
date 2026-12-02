@@ -31,6 +31,8 @@ pub struct EmployeeInput {
     pub vacation_days_per_year: i64,
     pub license_types: Option<String>,
     pub license_expiry: Option<String>,
+    /// Conduce vehículos de más de 3.500 kg: necesita CAP y tarjeta de tacógrafo.
+    pub professional_driver: bool,
     pub cap_expiry: Option<String>,
     pub tachograph_card_expiry: Option<String>,
     /// Si cambia el coste mensual, desde qué fecha vale (por defecto, hoy).
@@ -57,6 +59,7 @@ pub struct Employee {
     pub vacation_days_per_year: i64,
     pub license_types: Option<String>,
     pub license_expiry: Option<String>,
+    pub professional_driver: bool,
     pub cap_expiry: Option<String>,
     pub tachograph_card_expiry: Option<String>,
     pub active: bool,
@@ -121,7 +124,7 @@ pub struct EmployeeListItem {
 
 const COLUMNS: &str = "id, name, dni, phone, notes, role, contract_type, hire_date, contract_end, \
     monthly_cost_cents, vacation_days_per_year, license_types, license_expiry, cap_expiry, \
-    tachograph_card_expiry, active, created_at, updated_at, deactivated_on";
+    tachograph_card_expiry, active, created_at, updated_at, deactivated_on, professional_driver";
 
 fn from_row(r: &Row) -> rusqlite::Result<Employee> {
     Ok(Employee {
@@ -142,6 +145,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Employee> {
         tachograph_card_expiry: r.get(14)?,
         active: r.get(15)?,
         deactivated_on: r.get(18)?,
+        professional_driver: r.get(19)?,
         created_at: r.get(16)?,
         updated_at: r.get(17)?,
     })
@@ -189,8 +193,14 @@ fn validate(input: EmployeeInput) -> AppResult<EmployeeInput> {
         vacation_days_per_year: input.vacation_days_per_year,
         license_types,
         license_expiry: clean_date(input.license_expiry, "caducidad del carnet")?,
-        cap_expiry: clean_date(input.cap_expiry, "caducidad del CAP")?,
-        tachograph_card_expiry: clean_date(input.tachograph_card_expiry, "caducidad de la tarjeta de tacógrafo")?,
+        // Sin conducción profesional no se piden ni se avisa de CAP ni de tarjeta de tacógrafo.
+        professional_driver: input.professional_driver,
+        cap_expiry: if input.professional_driver { clean_date(input.cap_expiry, "caducidad del CAP")? } else { None },
+        tachograph_card_expiry: if input.professional_driver {
+            clean_date(input.tachograph_card_expiry, "caducidad de la tarjeta de tacógrafo")?
+        } else {
+            None
+        },
         costs_from: clean_date(input.costs_from, "fecha del nuevo coste")?,
     })
 }
@@ -256,12 +266,12 @@ pub fn create(conn: &Connection, input: EmployeeInput) -> AppResult<Employee> {
     tx.execute(
         "INSERT INTO employees (name, dni, phone, notes, role, contract_type, hire_date, \
          contract_end, monthly_cost_cents, vacation_days_per_year, license_types, license_expiry, \
-         cap_expiry, tachograph_card_expiry) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+         cap_expiry, tachograph_card_expiry, professional_driver) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             e.name, e.dni, e.phone, e.notes, e.role, e.contract_type, e.hire_date, e.contract_end,
             e.monthly_cost_cents, e.vacation_days_per_year, e.license_types, e.license_expiry,
-            e.cap_expiry, e.tachograph_card_expiry
+            e.cap_expiry, e.tachograph_card_expiry, e.professional_driver
         ],
     )?;
     let id = tx.last_insert_rowid();
@@ -293,12 +303,12 @@ pub fn update(conn: &Connection, id: i64, input: EmployeeInput) -> AppResult<Emp
         "UPDATE employees SET name = ?1, dni = ?2, phone = ?3, notes = ?4, role = ?5, \
          contract_type = ?6, hire_date = ?7, contract_end = ?8, monthly_cost_cents = ?9, \
          vacation_days_per_year = ?10, license_types = ?11, license_expiry = ?12, \
-         cap_expiry = ?13, tachograph_card_expiry = ?14, \
-         updated_at = datetime('now', 'localtime') WHERE id = ?15",
+         cap_expiry = ?13, tachograph_card_expiry = ?14, professional_driver = ?15, \
+         updated_at = datetime('now', 'localtime') WHERE id = ?16",
         params![
             e.name, e.dni, e.phone, e.notes, e.role, e.contract_type, e.hire_date, e.contract_end,
             e.monthly_cost_cents, e.vacation_days_per_year, e.license_types, e.license_expiry,
-            e.cap_expiry, e.tachograph_card_expiry, id
+            e.cap_expiry, e.tachograph_card_expiry, e.professional_driver, id
         ],
     )?;
     if changed == 0 {
@@ -456,6 +466,7 @@ pub mod tests {
             vacation_days_per_year: 30,
             license_types: None,
             license_expiry: None,
+            professional_driver: false,
             cap_expiry: None,
             tachograph_card_expiry: None,
             costs_from: None,
@@ -528,5 +539,19 @@ pub mod tests {
         save_payroll(&conn, "2026-11", &[PayrollEntry { employee_id: a.id, cost_cents: None }]).unwrap();
         assert_eq!(staff_cost(&conn, "2026-11").unwrap(), (250_000, true));
         assert!(save_payroll(&conn, "2026-13", &[]).is_err());
+    }
+
+    #[test]
+    fn cap_and_tachograph_card_only_for_professional_drivers() {
+        let conn = open_in_memory().unwrap();
+        let mut input = sample("Ana");
+        input.cap_expiry = Some("2027-05-01".into());
+        input.tachograph_card_expiry = Some("2027-06-01".into());
+        let e = create(&conn, input.clone()).unwrap();
+        assert_eq!((e.cap_expiry, e.tachograph_card_expiry), (None, None));
+        input.name = "Luis".into();
+        input.professional_driver = true;
+        let e = create(&conn, input).unwrap();
+        assert_eq!(e.cap_expiry.as_deref(), Some("2027-05-01"));
     }
 }

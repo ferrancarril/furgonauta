@@ -94,7 +94,26 @@ pub fn on_date(conn: &Connection, date: &str) -> AppResult<Vec<Team>> {
 }
 
 /// Equipo de un vehículo en una fecha (para saber quién conducía, p. ej. en una multa).
+/// Si ese día el vehículo salió en un trabajo especial con conductor, manda el trabajo.
 pub fn of_vehicle_on(conn: &Connection, vehicle_id: i64, date: &str) -> AppResult<Option<Team>> {
+    for job in crate::special_jobs::on_date(conn, date)? {
+        let Some(v) = job.vehicles.iter().find(|v| v.vehicle_id == vehicle_id) else { continue };
+        let (Some(driver_id), Some(driver_name)) = (v.driver_id, v.driver_name.clone()) else { continue };
+        let others: Vec<&str> =
+            job.people.iter().filter(|p| p.employee_id != driver_id).map(|p| p.name.as_str()).collect();
+        return Ok(Some(Team {
+            id: 0,
+            vehicle_id,
+            plate: v.plate.clone(),
+            driver_id,
+            driver_name,
+            helper_id: None,
+            helper_name: (!others.is_empty()).then(|| others.join(", ")),
+            start_date: job.start_date.clone(),
+            end_date: Some(job.end_date.clone()),
+            notes: Some(format!("Trabajo especial «{}»", job.name)),
+        }));
+    }
     Ok(on_date(conn, date)?.into_iter().find(|t| t.vehicle_id == vehicle_id))
 }
 

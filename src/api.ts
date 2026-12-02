@@ -30,6 +30,8 @@ import type {
   Photo,
   Reading,
   ReadingEntry,
+  SpecialJob,
+  SpecialJobInput,
   Team,
   TeamInput,
   Ticket,
@@ -76,6 +78,8 @@ export const api = {
   saveDailyReadings: (date: string, entries: ReadingEntry[]) => invoke<void>("save_daily_readings", { date, entries }),
   vehicleReadings: (vehicleId: number) => invoke<Reading[]>("vehicle_readings", { vehicleId }),
   deleteReading: (id: number) => invoke<TrashId>("delete_reading", { id }),
+  resetOdometer: (vehicleId: number, date: string, km: number) =>
+    invoke<Reading>("reset_odometer", { vehicleId, date, km }),
 
   listEmployees: (includeInactive: boolean) => invoke<EmployeeListItem[]>("list_employees", { includeInactive }),
   createEmployee: (input: EmployeeInput) => invoke<Employee>("create_employee", { input }),
@@ -117,6 +121,11 @@ export const api = {
   updateTeam: (id: number, input: TeamInput) => invoke<Team>("update_team", { id, input }),
   endTeam: (id: number, endDate: string) => invoke<Team>("end_team", { id, endDate }),
   deleteTeam: (id: number) => invoke<TrashId>("delete_team", { id }),
+
+  listSpecialJobs: (includePast: boolean) => invoke<SpecialJob[]>("list_special_jobs", { includePast }),
+  createSpecialJob: (input: SpecialJobInput) => invoke<SpecialJob>("create_special_job", { input }),
+  updateSpecialJob: (id: number, input: SpecialJobInput) => invoke<SpecialJob>("update_special_job", { id, input }),
+  deleteSpecialJob: (id: number) => invoke<TrashId>("delete_special_job", { id }),
 
   listAbsences: (from: string, to: string) => invoke<Absence[]>("list_absences", { from, to }),
   createAbsence: (input: AbsenceInput) => invoke<Absence>("create_absence", { input }),

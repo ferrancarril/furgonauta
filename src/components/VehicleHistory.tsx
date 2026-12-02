@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActionIcon, Alert, Loader, Table, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, Badge, Loader, Table, Text, Tooltip } from "@mantine/core";
 import { IconTrash } from "@tabler/icons-react";
 
 import { api, errorMessage, type Reading } from "../api";
@@ -43,7 +43,14 @@ export default function VehicleHistory({ vehicleId, onChanged }: { vehicleId: nu
       <Table.Tbody>
         {rows.map((r) => (
           <Table.Tr key={r.id}>
-            <Table.Td>{fmtDate(r.readingDate)}</Table.Td>
+            <Table.Td>
+              {fmtDate(r.readingDate)}
+              {r.reset && (
+                <Badge size="xs" color="orange" variant="light" ml={6}>
+                  Cuentakilómetros nuevo
+                </Badge>
+              )}
+            </Table.Td>
             <Table.Td className="num">{fmtKm(r.km)}</Table.Td>
             <Table.Td className="num">{r.delta == null ? "—" : fmtKm(r.delta)}</Table.Td>
             <Table.Td>

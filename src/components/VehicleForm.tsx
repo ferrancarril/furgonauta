@@ -43,6 +43,7 @@ interface FormValues {
   insuranceCompany: string;
   insuranceDue: string | null;
   insuranceAnnual: number | string;
+  hasTachograph: boolean;
   tachographDue: string | null;
   notes: string;
   currentKm: number | string;
@@ -114,6 +115,7 @@ export default function VehicleForm({
       insuranceCompany: vehicle?.insuranceCompany ?? "",
       insuranceDue: vehicle?.insuranceDue ?? null,
       insuranceAnnual: fromCents(vehicle?.insuranceAnnualCents ?? null),
+      hasTachograph: vehicle?.hasTachograph ?? false,
       tachographDue: vehicle?.tachographDue ?? null,
       notes: vehicle?.notes ?? "",
       currentKm: "",
@@ -167,7 +169,8 @@ export default function VehicleForm({
       insuranceCompany: values.insuranceCompany || null,
       insuranceDue: values.insuranceDue,
       insuranceAnnualCents: toCents(values.insuranceAnnual),
-      tachographDue: values.tachographDue,
+      hasTachograph: values.hasTachograph,
+      tachographDue: values.hasTachograph ? values.tachographDue : null,
       notes: values.notes || null,
       costsFrom: costsChanged ? values.costsFrom : null,
     };
@@ -299,12 +302,25 @@ export default function VehicleForm({
             onChange={(d) => form.setFieldValue("insuranceDue", d)}
           />
           <DateField label="Próxima ITV" value={v.itvDue} onChange={(d) => form.setFieldValue("itvDue", d)} />
-          <DateField
-            label="Revisión del tacógrafo"
-            value={v.tachographDue}
-            onChange={(d) => form.setFieldValue("tachographDue", d)}
-          />
+          {v.hasTachograph ? (
+            <DateField
+              label="Revisión del tacógrafo"
+              value={v.tachographDue}
+              onChange={(d) => form.setFieldValue("tachographDue", d)}
+            />
+          ) : (
+            <div />
+          )}
         </SimpleGrid>
+        <Switch
+          label="Lleva tacógrafo"
+          description={
+            heavy && !v.hasTachograph
+              ? "Con más de 3.500 kg normalmente sí lo lleva"
+              : "Los de más de 3.500 kg. Si no lo lleva, no se pide la revisión ni se avisa de ella."
+          }
+          {...form.getInputProps("hasTachograph", { type: "checkbox" })}
+        />
 
         {costsChanged && (
           <Alert color="blue" variant="light" title="Has cambiado un importe">

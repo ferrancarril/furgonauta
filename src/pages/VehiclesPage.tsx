@@ -25,6 +25,7 @@ import {
   IconHistory,
   IconPencil,
   IconPlus,
+  IconRotate2,
   IconTruck,
 } from "@tabler/icons-react";
 import dayjs from "dayjs";
@@ -32,6 +33,7 @@ import dayjs from "dayjs";
 import { api, errorMessage, type Ownership, type VehicleListItem } from "../api";
 import VehicleForm from "../components/VehicleForm";
 import VehicleHistory from "../components/VehicleHistory";
+import OdometerResetModal from "../components/OdometerResetModal";
 import ArchiveModal from "../components/ArchiveModal";
 import type { NavIntent, Page } from "../App";
 import { ageFrom, fmtDate, fmtEuros, fmtKm } from "../lib/format";
@@ -86,6 +88,7 @@ export default function VehiclesPage({
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<VehicleListItem | "new" | null>(null);
   const [history, setHistory] = useState<VehicleListItem | null>(null);
+  const [resetting, setResetting] = useState<VehicleListItem | null>(null);
   const [retiring, setRetiring] = useState<VehicleListItem | null>(null);
 
   const load = useCallback(() => {
@@ -229,6 +232,11 @@ export default function VehiclesPage({
                           <Menu.Item leftSection={<IconHistory size={16} />} onClick={() => setHistory(v)}>
                             Historial de km
                           </Menu.Item>
+                          {v.active && (
+                            <Menu.Item leftSection={<IconRotate2 size={16} />} onClick={() => setResetting(v)}>
+                              Reiniciar cuentakilómetros
+                            </Menu.Item>
+                          )}
                           <Menu.Item
                             leftSection={<IconFileDescription size={16} />}
                             onClick={() => onNavigate("documentos", { vehicleId: v.id })}
@@ -300,6 +308,7 @@ export default function VehiclesPage({
       >
         {history && <VehicleHistory vehicleId={history.id} onChanged={load} />}
       </Drawer>
+      <OdometerResetModal vehicle={resetting} onClose={() => setResetting(null)} onDone={load} />
     </Stack>
   );
 }

@@ -36,26 +36,34 @@ export type VehicleInput = { plate: string, brand: string | null, model: string 
 /**
  * Cuota de renting/leasing o letra de la financiación si es propio.
  */
-monthlyCostCents: number | null, registrationDate: string | null, contractStart: string | null, contractEnd: string | null, contractKmPerYear: number | null, itvDue: string | null, insuranceCompany: string | null, insuranceDue: string | null, insuranceAnnualCents: number | null, tachographDue: string | null, notes: string | null, 
+monthlyCostCents: number | null, registrationDate: string | null, contractStart: string | null, contractEnd: string | null, contractKmPerYear: number | null, itvDue: string | null, insuranceCompany: string | null, insuranceDue: string | null, insuranceAnnualCents: number | null, 
+/**
+ * Lleva tacógrafo (camiones de más de 3.500 kg). Si no, no se pide ni se avisa de su revisión.
+ */
+hasTachograph: boolean, tachographDue: string | null, notes: string | null, 
 /**
  * Si cambian la cuota/letra o el seguro, desde qué fecha valen los importes nuevos
  * (por defecto, hoy). Los meses anteriores conservan los importes antiguos.
  */
 costsFrom?: string | null, };
 
-export type Vehicle = { id: number, plate: string, brand: string | null, model: string | null, kind: "furgoneta" | "camion" | "otro", fuelType: "diesel" | "gasolina" | "electrico" | "hibrido" | "glp" | "gnc" | "otro", vin: string | null, mmaKg: number | null, purchaseDate: string | null, purchasePriceCents: number | null, ownership: "propio" | "renting" | "leasing", monthlyCostCents: number | null, registrationDate: string | null, contractStart: string | null, contractEnd: string | null, contractKmPerYear: number | null, itvDue: string | null, insuranceCompany: string | null, insuranceDue: string | null, insuranceAnnualCents: number | null, tachographDue: string | null, notes: string | null, active: boolean, 
+export type Vehicle = { id: number, plate: string, brand: string | null, model: string | null, kind: "furgoneta" | "camion" | "otro", fuelType: "diesel" | "gasolina" | "electrico" | "hibrido" | "glp" | "gnc" | "otro", vin: string | null, mmaKg: number | null, purchaseDate: string | null, purchasePriceCents: number | null, ownership: "propio" | "renting" | "leasing", monthlyCostCents: number | null, registrationDate: string | null, contractStart: string | null, contractEnd: string | null, contractKmPerYear: number | null, itvDue: string | null, insuranceCompany: string | null, insuranceDue: string | null, insuranceAnnualCents: number | null, hasTachograph: boolean, tachographDue: string | null, notes: string | null, active: boolean, 
 /**
  * Día en que salió de la flota (si está de baja).
  */
 deactivatedOn: string | null, createdAt: string, updatedAt: string, };
 
-export type VehicleListItem = { lastKm: number | null, lastReadingDate: string | null, kmThisMonth: number, id: number, plate: string, brand: string | null, model: string | null, kind: "furgoneta" | "camion" | "otro", fuelType: "diesel" | "gasolina" | "electrico" | "hibrido" | "glp" | "gnc" | "otro", vin: string | null, mmaKg: number | null, purchaseDate: string | null, purchasePriceCents: number | null, ownership: "propio" | "renting" | "leasing", monthlyCostCents: number | null, registrationDate: string | null, contractStart: string | null, contractEnd: string | null, contractKmPerYear: number | null, itvDue: string | null, insuranceCompany: string | null, insuranceDue: string | null, insuranceAnnualCents: number | null, tachographDue: string | null, notes: string | null, active: boolean, 
+export type VehicleListItem = { lastKm: number | null, lastReadingDate: string | null, kmThisMonth: number, id: number, plate: string, brand: string | null, model: string | null, kind: "furgoneta" | "camion" | "otro", fuelType: "diesel" | "gasolina" | "electrico" | "hibrido" | "glp" | "gnc" | "otro", vin: string | null, mmaKg: number | null, purchaseDate: string | null, purchasePriceCents: number | null, ownership: "propio" | "renting" | "leasing", monthlyCostCents: number | null, registrationDate: string | null, contractStart: string | null, contractEnd: string | null, contractKmPerYear: number | null, itvDue: string | null, insuranceCompany: string | null, insuranceDue: string | null, insuranceAnnualCents: number | null, hasTachograph: boolean, tachographDue: string | null, notes: string | null, active: boolean, 
 /**
  * Día en que salió de la flota (si está de baja).
  */
 deactivatedOn: string | null, createdAt: string, updatedAt: string, };
 
-export type DailyRow = { vehicleId: number, plate: string, brand: string | null, model: string | null, km: number | null, previousKm: number | null, previousDate: string | null, nextKm: number | null, nextDate: string | null, };
+export type DailyRow = { vehicleId: number, plate: string, brand: string | null, model: string | null, km: number | null, previousKm: number | null, previousDate: string | null, nextKm: number | null, nextDate: string | null, 
+/**
+ * La lectura de ese día es un reinicio del cuentakilómetros.
+ */
+reset: boolean, };
 
 export type ReadingEntry = { vehicleId: number, 
 /**
@@ -65,17 +73,25 @@ km: number | null, };
 
 export type Reading = { id: number, readingDate: string, km: number, 
 /**
- * Km recorridos desde la lectura anterior.
+ * Km recorridos desde la lectura anterior (None si es la primera o un reinicio).
  */
-delta: number | null, };
+delta: number | null, 
+/**
+ * En esta lectura se cambió o se puso a cero el cuentakilómetros.
+ */
+reset: boolean, };
 
-export type EmployeeInput = { name: string, dni: string | null, phone: string | null, notes: string | null, role: "conductor" | "ayudante" | "oficina" | "otro", contractType: ("indefinido" | "temporal" | "fijo_discontinuo" | "autonomo" | "otro") | null, hireDate: string | null, contractEnd: string | null, monthlyCostCents: number | null, vacationDaysPerYear: number, licenseTypes: string | null, licenseExpiry: string | null, capExpiry: string | null, tachographCardExpiry: string | null, 
+export type EmployeeInput = { name: string, dni: string | null, phone: string | null, notes: string | null, role: "conductor" | "ayudante" | "oficina" | "otro", contractType: ("indefinido" | "temporal" | "fijo_discontinuo" | "autonomo" | "otro") | null, hireDate: string | null, contractEnd: string | null, monthlyCostCents: number | null, vacationDaysPerYear: number, licenseTypes: string | null, licenseExpiry: string | null, 
+/**
+ * Conduce vehículos de más de 3.500 kg: necesita CAP y tarjeta de tacógrafo.
+ */
+professionalDriver: boolean, capExpiry: string | null, tachographCardExpiry: string | null, 
 /**
  * Si cambia el coste mensual, desde qué fecha vale (por defecto, hoy).
  */
 costsFrom?: string | null, };
 
-export type Employee = { id: number, name: string, dni: string | null, phone: string | null, notes: string | null, role: "conductor" | "ayudante" | "oficina" | "otro", contractType: ("indefinido" | "temporal" | "fijo_discontinuo" | "autonomo" | "otro") | null, hireDate: string | null, contractEnd: string | null, monthlyCostCents: number | null, vacationDaysPerYear: number, licenseTypes: string | null, licenseExpiry: string | null, capExpiry: string | null, tachographCardExpiry: string | null, active: boolean, 
+export type Employee = { id: number, name: string, dni: string | null, phone: string | null, notes: string | null, role: "conductor" | "ayudante" | "oficina" | "otro", contractType: ("indefinido" | "temporal" | "fijo_discontinuo" | "autonomo" | "otro") | null, hireDate: string | null, contractEnd: string | null, monthlyCostCents: number | null, vacationDaysPerYear: number, licenseTypes: string | null, licenseExpiry: string | null, professionalDriver: boolean, capExpiry: string | null, tachographCardExpiry: string | null, active: boolean, 
 /**
  * Día en que dejó la empresa (si está archivado).
  */
@@ -97,7 +113,7 @@ vacationDaysLeft: number,
 /**
  * Ausencia de hoy ("vacaciones", "baja"…), si la hay.
  */
-absentToday: ("vacaciones" | "baja" | "permiso" | "otro") | null, id: number, name: string, dni: string | null, phone: string | null, notes: string | null, role: "conductor" | "ayudante" | "oficina" | "otro", contractType: ("indefinido" | "temporal" | "fijo_discontinuo" | "autonomo" | "otro") | null, hireDate: string | null, contractEnd: string | null, monthlyCostCents: number | null, vacationDaysPerYear: number, licenseTypes: string | null, licenseExpiry: string | null, capExpiry: string | null, tachographCardExpiry: string | null, active: boolean, 
+absentToday: ("vacaciones" | "baja" | "permiso" | "otro") | null, id: number, name: string, dni: string | null, phone: string | null, notes: string | null, role: "conductor" | "ayudante" | "oficina" | "otro", contractType: ("indefinido" | "temporal" | "fijo_discontinuo" | "autonomo" | "otro") | null, hireDate: string | null, contractEnd: string | null, monthlyCostCents: number | null, vacationDaysPerYear: number, licenseTypes: string | null, licenseExpiry: string | null, professionalDriver: boolean, capExpiry: string | null, tachographCardExpiry: string | null, active: boolean, 
 /**
  * Día en que dejó la empresa (si está archivado).
  */
@@ -254,3 +270,21 @@ export type Document = { id: number, ownerType: "vehiculo" | "trabajador" | "emp
 ownerName: string, docType: string, title: string, originalName: string, expiresOn: string | null, notes: string | null, createdAt: string, };
 
 export type DocumentInput = { ownerType: "vehiculo" | "trabajador" | "empresa", ownerId: number | null, docType: string, title: string, expiresOn: string | null, notes: string | null, };
+
+export type JobVehicleInput = { vehicleId: number, 
+/**
+ * Quién lo conduce en este trabajo (si se sabe).
+ */
+driverId: number | null, };
+
+export type SpecialJobInput = { name: string, startDate: string, endDate: string, vehicles: Array<JobVehicleInput>, 
+/**
+ * Todas las personas que participan. Los conductores se añaden solos si faltan.
+ */
+people: Array<number>, notes: string | null, };
+
+export type JobVehicle = { vehicleId: number, plate: string, driverId: number | null, driverName: string | null, };
+
+export type JobPerson = { employeeId: number, name: string, };
+
+export type SpecialJob = { id: number, name: string, startDate: string, endDate: string, vehicles: Array<JobVehicle>, people: Array<JobPerson>, notes: string | null, };

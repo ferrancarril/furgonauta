@@ -447,6 +447,8 @@ fn import_row(conn: &Connection, kind: &str, row: &Row) -> AppResult<String> {
                 insurance_company: text(row, "insurer"),
                 insurance_due: date(row, "insurance_due", "Vencimiento seguro")?,
                 insurance_annual_cents: money(row, "insurance", "Seguro anual")?,
+                // Si trae fecha de revisión del tacógrafo, es que lo lleva.
+                has_tachograph: row.contains_key("tachograph"),
                 tachograph_due: date(row, "tachograph", "Revisión tacógrafo")?,
                 notes: text(row, "notes"),
                 costs_from: None,
@@ -469,6 +471,8 @@ fn import_row(conn: &Connection, kind: &str, row: &Row) -> AppResult<String> {
                 vacation_days_per_year: integer(row, "vacation", "Días vacaciones")?.unwrap_or(30),
                 license_types: text(row, "licenses"),
                 license_expiry: date(row, "license_expiry", "Caducidad carnet")?,
+                // Si trae caducidad de CAP o de tarjeta de tacógrafo, es conductor profesional.
+                professional_driver: row.contains_key("cap_expiry") || row.contains_key("card_expiry"),
                 cap_expiry: date(row, "cap_expiry", "Caducidad CAP")?,
                 tachograph_card_expiry: date(row, "card_expiry", "Caducidad tarjeta tacógrafo")?,
                 costs_from: None,

@@ -8,6 +8,7 @@ use crate::analytics;
 use crate::backup;
 use crate::documents;
 use crate::settings;
+use crate::special_jobs;
 use crate::employees;
 use crate::error::AppResult;
 use crate::fuel;
@@ -268,6 +269,28 @@ pub fn build(conn: &Connection, now: NaiveDate) -> AppResult<Dashboard> {
                 days: Some((start - now).num_days().max(0)),
             });
         }
+        // También si estaba en un trabajo especial esos días (la ausencia se apuntó después).
+        for job in special_jobs::overlapping(conn, &a.start_date, &a.end_date)? {
+            if !job.people.iter().any(|p| p.employee_id == a.employee_id) {
+                continue;
+            }
+            let start = parse_date(job.start_date.as_str().max(a.start_date.as_str()), "inicio")?;
+            alerts.push(Alert {
+                severity: "warning",
+                subject: a.employee_name.clone(),
+                vehicle_id: job.vehicles.first().map(|v| v.vehicle_id),
+                employee_id: Some(a.employee_id),
+                message: format!(
+                    "{} del {} al {}: falta en el trabajo especial «{}»",
+                    capitalize(&a.kind),
+                    fmt_date(&a.start_date),
+                    fmt_date(&a.end_date),
+                    job.name
+                ),
+                due_date: Some(a.start_date.clone()),
+                days: Some((start - now).num_days().max(0)),
+            });
+        }
     }
 
     alerts.sort_by_key(|a| (a.severity != "danger", a.days.unwrap_or(i64::MAX)));
@@ -329,12 +352,14 @@ mod tests {
         let mut input = sample("1111AAA");
         input.itv_due = Some(fmt(now - Duration::days(3)));
         input.insurance_due = Some(fmt(now + Duration::days(10)));
+        input.has_tachograph = true;
         input.tachograph_due = Some(fmt(now + Duration::days(200)));
         input.insurance_annual_cents = Some(120_000);
         input.contract_end = None;
         let v = create(&conn, input, Some(1_000)).unwrap();
 
         let mut ana = employee("Ana");
+        ana.professional_driver = true;
         ana.cap_expiry = Some(fmt(now + Duration::days(20)));
         let ana = employees::create(&conn, ana).unwrap();
         teams::create(

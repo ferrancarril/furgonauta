@@ -23,7 +23,16 @@ import { useForm } from "@mantine/form";
 import { notifications } from "@mantine/notifications";
 import { IconDots, IconFlagCheck, IconPencil, IconPlus, IconTrash, IconTruck, IconUser } from "@tabler/icons-react";
 
-import { api, errorMessage, type EmployeeListItem, type Team, type TeamInput, type VehicleListItem } from "../api";
+import {
+  api,
+  errorMessage,
+  type EmployeeListItem,
+  type SpecialJob,
+  type Team,
+  type TeamInput,
+  type VehicleListItem,
+} from "../api";
+import SpecialJobs from "../components/SpecialJobs";
 import { fmtDate, todayIso } from "../lib/format";
 import { deleteWithUndo } from "../lib/undo";
 
@@ -142,6 +151,7 @@ function TeamForm({
 
 export default function TeamsPage() {
   const [teams, setTeams] = useState<Team[] | null>(null);
+  const [jobs, setJobs] = useState<SpecialJob[]>([]);
   const [vehicles, setVehicles] = useState<VehicleListItem[]>([]);
   const [employees, setEmployees] = useState<EmployeeListItem[]>([]);
   const [showPast, setShowPast] = useState(false);
@@ -152,8 +162,14 @@ export default function TeamsPage() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [t, v, e] = await Promise.all([api.listTeams(showPast), api.listVehicles(false), api.listEmployees(false)]);
+      const [t, v, e, j] = await Promise.all([
+        api.listTeams(showPast),
+        api.listVehicles(false),
+        api.listEmployees(false),
+        api.listSpecialJobs(showPast),
+      ]);
       setTeams(t);
+      setJobs(j);
       setVehicles(v);
       setEmployees(e);
     } catch (err) {
@@ -168,9 +184,16 @@ export default function TeamsPage() {
   const today = todayIso();
   const isCurrent = (t: Team) => t.startDate <= today && (t.endDate == null || t.endDate >= today);
   const current = useMemo(() => (teams ?? []).filter(isCurrent), [teams, today]);
-  const vehiclesWithout = vehicles.filter((v) => !current.some((t) => t.vehicleId === v.id));
+  // Quién y qué está hoy en un trabajo especial (cuenta como ocupado).
+  const jobsToday = jobs.filter((j) => j.startDate <= today && j.endDate >= today);
+  const jobOfPerson = new Map(jobsToday.flatMap((j) => j.people.map((p) => [p.employeeId, j.name] as const)));
+  const jobOfVehicle = new Map(jobsToday.flatMap((j) => j.vehicles.map((x) => [x.vehicleId, j.name] as const)));
+  const vehiclesWithout = vehicles.filter((v) => !current.some((t) => t.vehicleId === v.id) && !jobOfVehicle.has(v.id));
   const peopleWithout = employees.filter(
-    (e) => (e.role === "conductor" || e.role === "ayudante") && !current.some((t) => t.driverId === e.id || t.helperId === e.id),
+    (e) =>
+      (e.role === "conductor" || e.role === "ayudante") &&
+      !jobOfPerson.has(e.id) &&
+      !current.some((t) => t.driverId === e.id || t.helperId === e.id),
   );
   const absentById = new Map(employees.filter((e) => e.absentToday).map((e) => [e.id, e.absentToday]));
 
@@ -190,15 +213,21 @@ export default function TeamsPage() {
     await deleteWithUndo(() => api.deleteTeam(t.id), "Equipo", load);
   }
 
-  const person = (id: number | null, name: string | null) => {
+  // Las marcas de «hoy» (ausente, en un trabajo especial) solo en los equipos que trabajan hoy.
+  const person = (id: number | null, name: string | null, activeToday: boolean) => {
     if (id == null) return <Text size="sm" c="dimmed">—</Text>;
-    const absent = absentById.get(id);
+    const absent = activeToday ? absentById.get(id) : undefined;
     return (
       <Group gap={6} wrap="nowrap">
         <Text size="sm">{name}</Text>
         {absent && (
           <Badge size="xs" color="orange" variant="light">
             {absent === "vacaciones" ? "de vacaciones" : absent === "baja" ? "de baja" : "ausente"}
+          </Badge>
+        )}
+        {activeToday && !absent && jobOfPerson.has(id) && (
+          <Badge size="xs" color="grape" variant="light" tt="none">
+            Hoy en «{jobOfPerson.get(id)}»
           </Badge>
         )}
       </Group>
@@ -285,8 +314,8 @@ export default function TeamsPage() {
                       {t.plate}
                     </Text>
                   </Table.Td>
-                  <Table.Td>{person(t.driverId, t.driverName)}</Table.Td>
-                  <Table.Td>{person(t.helperId, t.helperName)}</Table.Td>
+                  <Table.Td>{person(t.driverId, t.driverName, isCurrent(t))}</Table.Td>
+                  <Table.Td>{person(t.helperId, t.helperName, isCurrent(t))}</Table.Td>
                   <Table.Td>
                     <Text size="sm">
                       {t.endDate ? `${fmtDate(t.startDate)} – ${fmtDate(t.endDate)}` : `Desde ${fmtDate(t.startDate)}`}
@@ -326,6 +355,8 @@ export default function TeamsPage() {
           </Table>
         )}
       </Card>
+
+      {teams && <SpecialJobs jobs={jobs} teams={teams} vehicles={vehicles} employees={employees} onChanged={load} />}
 
       <Modal
         opened={modal !== null}
