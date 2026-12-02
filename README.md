@@ -54,7 +54,26 @@ construcción del instalador. El instalador queda como artefacto de la ejecució
 
 Para publicar una versión: subir `version` en `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`
 y `package.json`, y crear una etiqueta `vX.Y.Z` (por ejemplo `git tag v0.2.0 && git push origin v0.2.0`).
-El flujo crea una Release en GitHub con `Furgonauta_X.Y.Z_x64-setup.exe` adjunto.
+El flujo firma el instalador para las actualizaciones y crea una Release en GitHub con
+`Furgonauta_X.Y.Z_x64-setup.exe` y `latest.json` adjuntos.
+
+## Actualizaciones
+
+La última versión siempre está en
+[Releases](https://github.com/ferrancarril/furgonauta/releases/latest).
+
+Desde la 0.2.0, la aplicación mira si hay versión nueva al abrirse y cada 12 horas (solo si hay
+internet; sin internet no dice nada). Si la hay, sale el botón **«Instalar la versión nueva»** abajo
+a la izquierda: la descarga, se cierra, se instala y vuelve a abrirse (si no se abre sola, se abre como siempre). Pulsando el número de versión
+se busca a mano. Los datos no se tocan, y si la versión nueva cambia la base de datos, antes guarda
+una copia en `copias\`.
+
+La app solo instala actualizaciones firmadas con la clave del proyecto (gratis, con
+`tauri signer generate`; no es la firma de código de Windows). La clave pública está en
+`src-tauri/tauri.conf.json` (`plugins.updater.pubkey`); la privada y su contraseña están en los
+secretos del repositorio (`TAURI_SIGNING_PRIVATE_KEY` y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) y
+guardadas fuera de él. Si se pierden, las copias instaladas ya no pueden actualizarse solas: habría
+que poner una clave nueva y reinstalar a mano una vez.
 
 ## Requisitos para desarrollar
 

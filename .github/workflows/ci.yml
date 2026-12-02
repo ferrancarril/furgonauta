@@ -1,6 +1,7 @@
 # Comprueba el proyecto y construye el instalador de Windows.
 # - push a main y pull requests: typecheck, tests, clippy e instalador como artefacto (30 días).
-# - etiqueta vX.Y.Z: además crea una Release con el instalador adjunto.
+# - etiqueta vX.Y.Z: además firma el instalador y crea una Release con él y latest.json (lo que
+#   mira la app para avisar de versiones nuevas).
 name: CI
 
 on:
@@ -61,12 +62,24 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
 
       - name: Instalador
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         run: npm run installer
+
+      # En las versiones, además se firma el instalador (.sig) para que la app acepte instalarlo
+      # como actualización. La clave privada solo está en los secretos del repositorio.
+      - name: Instalador firmado para actualizar
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npm run installer -- --config src-tauri/tauri.release.conf.json
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: instalador-windows
-          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          path: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            src-tauri/target/release/bundle/nsis/*-setup.exe.sig
           if-no-files-found: error
           retention-days: 30
 
@@ -95,5 +108,18 @@ jobs:
             echo "::error::La etiqueta $TAG no coincide con la versión del instalador:" instalador/*
             exit 1
           fi
-          gh release create "$TAG" "$file" --repo "$GITHUB_REPOSITORY" \
+          if [ ! -f "$file.sig" ]; then
+            echo "::error::Falta la firma del instalador: ¿están los secretos TAURI_SIGNING_PRIVATE_KEY?"
+            exit 1
+          fi
+          # latest.json es lo que mira la app para saber si hay versión nueva (plugins.updater en
+          # tauri.conf.json apunta a la de la última Release).
+          jq -n \
+            --arg version "$version" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg signature "$(cat "$file.sig")" \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$(basename "$file")" \
+            '{version: $version, notes: "", pub_date: $date,
+              platforms: {"windows-x86_64": {signature: $signature, url: $url}}}' > latest.json
+          gh release create "$TAG" "$file" latest.json --repo "$GITHUB_REPOSITORY" \
             --title "Furgonauta $version" --generate-notes

@@ -47,6 +47,13 @@ cargo clippy --all-targets -- -D warnings   # CI treats warnings as errors
 installer (uploaded as an artifact). Pushing a tag `vX.Y.Z` also creates a GitHub Release with
 `Furgonauta_X.Y.Z_x64-setup.exe`; the job fails if the tag doesn't match the built version.
 
+- **In-app updates** (`tauri-plugin-updater`, `src/components/UpdateFooter.tsx`): the app reads
+  `latest.json` from the latest Release. On tags, CI builds with `src-tauri/tauri.release.conf.json`
+  (`createUpdaterArtifacts`) and the secrets `TAURI_SIGNING_PRIVATE_KEY` /
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to produce the `.sig`, and the release job writes
+  `latest.json`. Normal builds aren't signed. Keep `@tauri-apps/plugin-updater` and the crate on the
+  same minor version. Never commit the private key; only the public one goes in `tauri.conf.json`.
+
 - To release, bump `version` in **all three**: `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`,
   `package.json`.
 - `tauri build` refuses to run if the npm `@tauri-apps/api` and the Rust `tauri` crate differ in

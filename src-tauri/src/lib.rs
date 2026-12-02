@@ -71,6 +71,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             // %APPDATA%\es.furgonauta en Windows. FURGONAUTA_DATA_DIR permite usar otra carpeta
             // (pruebas automáticas) sin tocar los datos reales.

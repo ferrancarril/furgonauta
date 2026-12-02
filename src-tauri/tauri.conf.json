@@ -39,5 +39,14 @@
         "installMode": "currentUser"
       }
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFDRDRBNTNBNzZGQjdFODMKUldTRGZ2dDJPcVhVck0xbUg1YzFNTTNzc3pLNnF5aEVSRHF1SGxSaC8rSDZwT1ZhSlpGand5OU0K",
+      "endpoints": ["https://github.com/ferrancarril/furgonauta/releases/latest/download/latest.json"],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

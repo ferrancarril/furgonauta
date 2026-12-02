@@ -19,6 +19,7 @@ import {
 } from "@tabler/icons-react";
 
 import { api, type AppInfo, type BackupStatus } from "./api";
+import UpdateFooter from "./components/UpdateFooter";
 import { confirmDiscard } from "./lib/dirty";
 import AbsencesPage from "./pages/AbsencesPage";
 import AnalyticsPage from "./pages/AnalyticsPage";
@@ -165,9 +166,7 @@ export default function App() {
         <AppShell.Section>
           <Stack gap={0}>
             <BackupFooter status={backup} onOpen={() => go("copias")} />
-            <Text size="xs" c="dimmed" px="sm" pb="xs">
-              Versión {info?.version ?? "—"}
-            </Text>
+            <UpdateFooter version={info?.version} />
           </Stack>
         </AppShell.Section>
       </AppShell.Navbar>
