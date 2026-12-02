@@ -198,7 +198,7 @@ pub fn export_zip(conn: &Connection, data_dir: &Path, target: &Path) -> AppResul
         zip.start_file("LEEME.txt", options).map_err(zip_err)?;
         writeln!(
             zip,
-            "Copia de seguridad de Gestión Transportes\r\nFecha: {}\r\nVersión de la app: {}\r\nVersión de los datos: {}\r\n\r\n\
+            "Copia de seguridad de Furgonauta\r\nFecha: {}\r\nVersión de la app: {}\r\nVersión de los datos: {}\r\n\r\n\
              Para recuperarla: abre la app, ve a «Copias de seguridad» y pulsa «Restaurar desde un archivo».\r\n",
             chrono::Local::now().format("%d/%m/%Y %H:%M"),
             env!("CARGO_PKG_VERSION"),

@@ -1,4 +1,4 @@
-# Gestión Transportes
+# Furgonauta
 
 Aplicación de escritorio para Windows, sin conexión a internet, para llevar el control de una
 empresa de transportes: vehículos, kilometraje, combustible, gastos, personal y rentabilidad.
@@ -36,7 +36,29 @@ cada vehículo y si cada ruta sale rentable.
 - Instalador NSIS por usuario (no necesita permisos de administrador). Solo se puede abrir una
   ventana de la aplicación a la vez.
 
-## Requisitos para desarrollar (Windows)
+## En qué equipos funciona
+
+Windows 10 y Windows 11 de 64 bits. Necesita WebView2, que ya viene en Windows 11 y en casi todos
+los Windows 10 actualizados; si falta, el instalador lo descarga (solo esa vez hace falta internet).
+
+El instalador no está firmado, así que Windows avisa al abrirlo si se ha descargado de internet
+(«Windows protegió su PC» → «Más información» → «Ejecutar de todas formas»). Copiado desde un
+USB no sale ese aviso. Si el equipo tiene **Smart App Control** activado, Windows no deja
+ejecutarlo en ningún caso.
+
+## Instalador y CI
+
+Cada push a `main` y cada pull request pasan por GitHub Actions
+([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) en Windows: typecheck, tests, clippy y
+construcción del instalador. El instalador queda como artefacto de la ejecución durante 30 días.
+
+Para publicar una versión: subir `version` en `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`
+y `package.json`, y crear una etiqueta `vX.Y.Z` (por ejemplo `git tag v0.2.0 && git push origin v0.2.0`).
+El flujo crea una Release en GitHub con `Furgonauta_X.Y.Z_x64-setup.exe` adjunto.
+
+## Requisitos para desarrollar
+
+En Windows:
 
 - Rust (`winget install Rustlang.Rustup`)
 - Node.js LTS (`winget install OpenJS.NodeJS.LTS`)
@@ -46,6 +68,11 @@ cada vehículo y si cada ruta sale rentable.
 > **Smart App Control:** si está activado en Windows, bloquea los ejecutables que compila Rust
 > (`os error 4551`, «Una directiva de Control de aplicaciones bloqueó este archivo»). Hay que
 > desactivarlo en Seguridad de Windows → Control de aplicaciones y navegador para poder compilar.
+
+En macOS: Xcode Command Line Tools (`xcode-select --install`), Rust (`rustup`) y Node.js LTS.
+`npm run app`, `npm run demo` y los tests funcionan igual; la ventana usa el WebKit de macOS en
+lugar de WebView2, así que puede haber pequeñas diferencias de aspecto. El instalador de Windows
+no se genera en macOS: lo construye la CI.
 
 ## Comandos
 
@@ -64,14 +91,16 @@ así que en un navegador normal no funciona.
 
 ### Opciones al arrancar
 
-- `--demo` o la variable de entorno `GESTION_DEMO=1`: usa la carpeta `demo\` dentro de la de datos
+- `--demo` o la variable de entorno `FURGONAUTA_DEMO=1`: usa la carpeta `demo\` dentro de la de datos
   y, si está vacía, la rellena con vehículos, trabajadores, tickets y gastos inventados. Los datos
   reales no se tocan. La aplicación muestra una franja que lo indica.
-- `GESTION_DATA_DIR=<carpeta>`: guarda los datos en otra carpeta (útil para pruebas).
+- `FURGONAUTA_DATA_DIR=<carpeta>`: guarda los datos en otra carpeta (útil para pruebas).
 
 ## Dónde se guardan los datos
 
-Todo vive en `%APPDATA%\es.gestiontransportes.app\`:
+Todo vive en `%APPDATA%\es.furgonauta\` (en macOS, `~/Library/Application Support/es.furgonauta/`).
+Si al abrirse encuentra la carpeta del nombre anterior de la app (`es.gestiontransportes.app`) y
+todavía no existe la nueva, la renombra para seguir con los mismos datos.
 
 | Ruta | Qué hay |
 |---|---|

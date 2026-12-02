@@ -12,7 +12,7 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, { 
   private copy = async () => {
     const e = this.state.error;
     if (!e) return;
-    const details = `Gestión Transportes · ${new Date().toLocaleString("es-ES")}\n${e.name}: ${e.message}\n\n${e.stack ?? ""}`;
+    const details = `Furgonauta · ${new Date().toLocaleString("es-ES")}\n${e.name}: ${e.message}\n\n${e.stack ?? ""}`;
     try {
       await navigator.clipboard.writeText(details);
       this.setState({ copied: true });

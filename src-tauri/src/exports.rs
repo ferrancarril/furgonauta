@@ -587,7 +587,9 @@ mod tests {
         }
         assert!(export_excel(&conn, "otra-cosa", &from, &to, &dir.join("x.xlsx")).is_err());
 
-        let month = today.format("%Y-%m").to_string();
+        // El paquete se prepara para el mes anterior, que ya está completo (a primeros de mes el
+        // actual apenas tiene datos).
+        let month = (chrono::Datelike::with_day(&today, 1).unwrap() - chrono::Duration::days(1)).format("%Y-%m").to_string();
         let pkg = gestoria_package(&conn, &month, &dir, &dir, &dir.join("gestoria.zip")).unwrap();
         assert!(pkg.expenses > 0 && pkg.tickets > 0);
         let zip = zip::ZipArchive::new(File::open(dir.join("gestoria.zip")).unwrap()).unwrap();

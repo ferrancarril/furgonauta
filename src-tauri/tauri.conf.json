@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Gestion Transportes",
+  "productName": "Furgonauta",
   "version": "0.1.0",
-  "identifier": "es.gestiontransportes.app",
+  "identifier": "es.furgonauta",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Gestión Transportes",
+        "title": "Furgonauta",
         "width": 1320,
         "height": 840,
         "minWidth": 1024,

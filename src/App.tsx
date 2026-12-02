@@ -130,10 +130,10 @@ export default function App() {
             </ThemeIcon>
             <div>
               <Title order={5} lh={1.1}>
-                Gestión
+                Furgonauta
               </Title>
               <Text size="xs" c="dimmed">
-                Transportes
+                Gestión de la flota
               </Text>
             </div>
           </Group>

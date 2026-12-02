@@ -1,11 +1,11 @@
 [package]
-name = "gestion-transportes"
+name = "furgonauta"
 version = "0.1.0"
 description = "Gestión de flota, costes y personal para una empresa de transportes"
 edition = "2021"
 
 [lib]
-name = "gestion_transportes_lib"
+name = "furgonauta_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

@@ -41,6 +41,21 @@ pub struct AppState {
     pub demo: bool,
 }
 
+/// Carpeta de datos de cuando la app se llamaba «Gestión Transportes».
+const LEGACY_DIR_NAME: &str = "es.gestiontransportes.app";
+
+/// Si existe la carpeta de datos del nombre antiguo y todavía no la del nuevo, la renombra para
+/// que al actualizar no se abra la app vacía. Si no puede, la deja como está y lo anota.
+fn adopt_legacy_data_dir(dir: &std::path::Path) {
+    let Some(legacy) = dir.parent().map(|p| p.join(LEGACY_DIR_NAME)) else { return };
+    if dir.exists() || !legacy.is_dir() {
+        return;
+    }
+    if let Err(e) = std::fs::rename(&legacy, dir) {
+        eprintln!("No se pudo mover {} a {}: {e}", legacy.display(), dir.display());
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         // Si ya está abierta, un segundo doble clic trae la ventana al frente en lugar de
@@ -55,15 +70,19 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            // %APPDATA%\es.gestiontransportes.app en Windows. GESTION_DATA_DIR permite usar otra
-            // carpeta (pruebas automáticas) sin tocar los datos reales.
-            let base_dir = match std::env::var_os("GESTION_DATA_DIR") {
+            // %APPDATA%\es.furgonauta en Windows. FURGONAUTA_DATA_DIR permite usar otra carpeta
+            // (pruebas automáticas) sin tocar los datos reales.
+            let base_dir = match std::env::var_os("FURGONAUTA_DATA_DIR") {
                 Some(dir) => PathBuf::from(dir),
-                None => app.path().app_data_dir()?,
+                None => {
+                    let dir = app.path().app_data_dir()?;
+                    adopt_legacy_data_dir(&dir);
+                    dir
+                }
             };
             // Modo demostración (`--demo`): datos inventados en una carpeta aparte.
             let demo = std::env::args().any(|a| a == "--demo")
-                || std::env::var_os("GESTION_DEMO").is_some();
+                || std::env::var_os("FURGONAUTA_DEMO").is_some();
             let data_dir = if demo { base_dir.join("demo") } else { base_dir };
             std::fs::create_dir_all(&data_dir)?;
             let backup_dir = data_dir.join("copias");
@@ -72,7 +91,7 @@ pub fn run() {
             if demo {
                 seed::seed_if_empty(&conn)?;
                 if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.set_title("Gestión Transportes — DEMOSTRACIÓN");
+                    let _ = window.set_title("Furgonauta — DEMOSTRACIÓN");
                 }
             }
             // Un fallo en la copia no impide trabajar, pero queda anotado y se avisa en Inicio.
@@ -172,4 +191,29 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar la aplicación");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adopts_the_data_folder_of_the_old_name() {
+        let root = std::env::temp_dir().join(format!("furgonauta-legacy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let legacy = root.join(LEGACY_DIR_NAME);
+        std::fs::create_dir_all(legacy.join("copias")).unwrap();
+        std::fs::write(legacy.join("datos.sqlite"), "datos").unwrap();
+        let new_dir = root.join("es.furgonauta");
+
+        adopt_legacy_data_dir(&new_dir);
+        assert_eq!(std::fs::read_to_string(new_dir.join("datos.sqlite")).unwrap(), "datos");
+        assert!(new_dir.join("copias").is_dir() && !legacy.exists());
+
+        // Si la carpeta nueva ya existe no se toca nada, aunque reaparezca una antigua.
+        std::fs::create_dir_all(&legacy).unwrap();
+        adopt_legacy_data_dir(&new_dir);
+        assert!(legacy.exists() && new_dir.join("datos.sqlite").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

@@ -76,7 +76,7 @@ function Backups() {
   async function exportToUsb() {
     const path = await save({
       title: "Guardar copia de seguridad",
-      defaultPath: `GestionTransportes-copia-${dayjs().format("YYYY-MM-DD")}.zip`,
+      defaultPath: `Furgonauta-copia-${dayjs().format("YYYY-MM-DD")}.zip`,
       filters: [{ name: "Copia de seguridad", extensions: ["zip"] }],
     });
     if (!path) return;

@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    gestion_transportes_lib::run()
+    furgonauta_lib::run()
 }
