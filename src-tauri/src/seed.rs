@@ -218,6 +218,8 @@ pub fn seed_if_empty(conn: &Connection) -> AppResult<()> {
                 license_types: Some(if driver { "B, C" } else { "B" }.into()),
                 license_expiry: driver.then(|| iso(now + Duration::days(300 + i as i64 * 40))),
                 professional_driver: driver,
+                // Algunos ayudantes trabajan también los sábados.
+                work_days: if matches!(i, 7 | 8) { "123456" } else { crate::calendar::DEFAULT_WORK_DAYS }.into(),
                 cap_expiry: driver.then(|| if i == 1 { rel(18) } else { rel(500 + i as i64 * 30) }).flatten(),
                 tachograph_card_expiry: driver
                     .then(|| if i == 3 { rel(-2) } else { rel(200 + i as i64 * 50) })
@@ -259,6 +261,19 @@ pub fn seed_if_empty(conn: &Connection) -> AppResult<()> {
                 start_date: rel(from).unwrap(),
                 end_date: rel(to).unwrap(),
                 notes: notes.map(String::from),
+            },
+        )?;
+    }
+
+    // --- Calendario laboral: festivos nacionales de este año y el siguiente, y uno local --------
+    for year in [now.year(), now.year() + 1] {
+        crate::calendar::add_national_holidays(tx, year)?;
+        crate::calendar::save_holiday(
+            tx,
+            crate::calendar::HolidayInput {
+                holiday_date: format!("{year}-09-08"),
+                name: "Fiesta local (ejemplo)".into(),
+                scope: "local".into(),
             },
         )?;
     }

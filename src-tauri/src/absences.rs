@@ -1,10 +1,15 @@
-//! Vacaciones, bajas y permisos. Los días se cuentan naturales (de calendario).
+//! Vacaciones, bajas y permisos. Cada ausencia tiene sus días naturales (de calendario) y los
+//! laborables que esa persona habría trabajado. Las vacaciones gastan unos u otros según el ajuste
+//! del calendario laboral; las bajas cuentan siempre en días naturales.
+
+use std::collections::HashMap;
 
 use chrono::NaiveDate;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::calendar::{self, Calendar, DEFAULT_WORK_DAYS, NATURAL};
 use crate::error::{AppError, AppResult};
 use crate::util::{clean, exists, fmt_date, parse_date, today, DATE_FMT};
 
@@ -31,7 +36,10 @@ pub struct Absence {
     pub kind: String,
     pub start_date: String,
     pub end_date: String,
+    /// Días naturales.
     pub days: i64,
+    /// Días que habría trabajado: sin sus días libres ni festivos.
+    pub working_days: i64,
     pub notes: Option<String>,
 }
 
@@ -46,6 +54,9 @@ pub struct VacationSummary {
     /// Días apuntados a partir de mañana.
     pub planned: i64,
     pub left: i64,
+    /// En qué se cuentan: "naturales" o "laborables".
+    #[ts(type = "\"naturales\" | \"laborables\"")]
+    pub unit: &'static str,
 }
 
 const SELECT: &str = "SELECT a.id, a.employee_id, e.name, a.kind, a.start_date, a.end_date, a.notes \
@@ -70,14 +81,39 @@ fn from_row(r: &Row) -> rusqlite::Result<Absence> {
         start_date: start,
         end_date: end,
         days,
+        working_days: 0,
         notes: r.get(6)?,
     })
 }
 
 pub fn get(conn: &Connection, id: i64) -> AppResult<Absence> {
-    conn.query_row(&format!("{SELECT} WHERE a.id = ?1"), [id], from_row)
+    let a = conn
+        .query_row(&format!("{SELECT} WHERE a.id = ?1"), [id], from_row)
         .optional()?
-        .ok_or(AppError::NotFound)
+        .ok_or(AppError::NotFound)?;
+    Ok(with_working_days(conn, vec![a])?.remove(0))
+}
+
+/// Completa los días laborables de cada ausencia según su trabajador y los festivos.
+fn with_working_days(conn: &Connection, mut rows: Vec<Absence>) -> AppResult<Vec<Absence>> {
+    let (Some(min), Some(max)) = (rows.iter().map(|a| a.start_date.clone()).min(), rows.iter().map(|a| a.end_date.clone()).max())
+    else {
+        return Ok(rows);
+    };
+    let cal = Calendar::load(conn, parse_date(&min, "inicio")?, parse_date(&max, "fin")?)?;
+    let work_days = work_days_by_employee(conn)?;
+    for a in &mut rows {
+        let days = work_days.get(&a.employee_id).map_or(DEFAULT_WORK_DAYS, String::as_str);
+        let (s, e) = (parse_date(&a.start_date, "inicio")?, parse_date(&a.end_date, "fin")?);
+        a.working_days = cal.count(days, s, e, NATURAL).working;
+    }
+    Ok(rows)
+}
+
+fn work_days_by_employee(conn: &Connection) -> AppResult<HashMap<i64, String>> {
+    let mut stmt = conn.prepare("SELECT id, work_days FROM employees")?;
+    let map = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<HashMap<i64, String>>>()?;
+    Ok(map)
 }
 
 /// Ausencias que tocan el rango [from, to].
@@ -88,7 +124,7 @@ pub fn list(conn: &Connection, from: &str, to: &str) -> AppResult<Vec<Absence>> 
         "{SELECT} WHERE a.start_date <= ?2 AND a.end_date >= ?1 ORDER BY a.start_date, e.name"
     ))?;
     let rows = stmt.query_map([from, to], from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(rows)
+    with_working_days(conn, rows)
 }
 
 fn validate(conn: &Connection, input: AbsenceInput, except_id: Option<i64>) -> AppResult<AbsenceInput> {
@@ -176,11 +212,39 @@ pub fn days_in_range(conn: &Connection, employee_id: i64, kind: &str, from: Naiv
     Ok(total)
 }
 
+/// Días de vacaciones gastados en [from, to]: naturales o laborables según el ajuste del calendario.
+pub fn vacation_days_in_range(conn: &Connection, employee_id: i64, from: NaiveDate, to: NaiveDate) -> AppResult<i64> {
+    let counting = calendar::vacation_counting(conn)?;
+    if counting == NATURAL {
+        return days_in_range(conn, employee_id, "vacaciones", from, to);
+    }
+    let (f, t) = (from.format(DATE_FMT).to_string(), to.format(DATE_FMT).to_string());
+    let mut stmt = conn.prepare(
+        "SELECT start_date, end_date FROM absences WHERE employee_id = ?1 AND kind = 'vacaciones' \
+         AND start_date <= ?3 AND end_date >= ?2",
+    )?;
+    let rows = stmt
+        .query_map(params![employee_id, f, t], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let work_days: String = conn.query_row("SELECT work_days FROM employees WHERE id = ?1", [employee_id], |r| r.get(0))?;
+    let cal = Calendar::load(conn, from, to)?;
+    let mut total = 0;
+    for (s, e) in rows {
+        let s = parse_date(&s, "inicio")?.max(from);
+        let e = parse_date(&e, "fin")?.min(to);
+        if e >= s {
+            total += cal.count(&work_days, s, e, counting).vacation;
+        }
+    }
+    Ok(total)
+}
+
 /// Vacaciones de cada trabajador activo en un año: disfrutadas, planificadas y pendientes.
 pub fn vacation_summary(conn: &Connection, year: i32) -> AppResult<Vec<VacationSummary>> {
     let jan1 = NaiveDate::from_ymd_opt(year, 1, 1).ok_or_else(|| AppError::validation("Año no válido"))?;
     let dec31 = NaiveDate::from_ymd_opt(year, 12, 31).expect("31/12 existe");
     let now = today();
+    let unit = calendar::vacation_counting(conn)?;
     let mut stmt = conn.prepare(
         "SELECT id, name, vacation_days_per_year FROM employees WHERE active = 1 ORDER BY name COLLATE NOCASE",
     )?;
@@ -191,11 +255,11 @@ pub fn vacation_summary(conn: &Connection, year: i32) -> AppResult<Vec<VacationS
     employees
         .into_iter()
         .map(|(id, name, allowance)| {
-            let total = days_in_range(conn, id, "vacaciones", jan1, dec31)?;
+            let total = vacation_days_in_range(conn, id, jan1, dec31)?;
             let used = if now < jan1 {
                 0
             } else {
-                days_in_range(conn, id, "vacaciones", jan1, now.min(dec31))?
+                vacation_days_in_range(conn, id, jan1, now.min(dec31))?
             };
             Ok(VacationSummary {
                 employee_id: id,
@@ -204,6 +268,7 @@ pub fn vacation_summary(conn: &Connection, year: i32) -> AppResult<Vec<VacationS
                 used,
                 planned: total - used,
                 left: allowance - total,
+                unit,
             })
         })
         .collect()
@@ -236,5 +301,27 @@ mod tests {
         assert_eq!(days_in_range(&conn, e, "vacaciones", jan1, dec31).unwrap(), 4);
         assert_eq!(days_in_range(&conn, e, "baja", jan1, dec31).unwrap(), 5);
         assert_eq!(list(&conn, "2026-03-04", "2026-03-04").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn vacations_in_working_days_skip_weekends_and_holidays() {
+        let conn = open_in_memory().unwrap();
+        calendar::add_national_holidays(&conn, 2026).unwrap();
+        let e = employees::create(&conn, employee("Ana")).unwrap().id;
+        // Del 29/12/2025 (lunes) al 09/01/2026 (viernes): Año Nuevo y Reyes son festivos.
+        let a = create(&conn, input(e, "vacaciones", "2025-12-29", "2026-01-09")).unwrap();
+        assert_eq!((a.days, a.working_days), (12, 8));
+
+        let jan1 = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        let dec31 = NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
+        // En naturales gasta los 9 días de 2026; en laborables, solo 5 (2, 5, 7, 8 y 9 de enero).
+        assert_eq!(vacation_days_in_range(&conn, e, jan1, dec31).unwrap(), 9);
+        calendar::set_vacation_counting(&conn, calendar::WORKING, false).unwrap();
+        assert_eq!(vacation_days_in_range(&conn, e, jan1, dec31).unwrap(), 5);
+        let s = vacation_summary(&conn, 2026).unwrap().into_iter().find(|s| s.employee_id == e).unwrap();
+        assert_eq!((s.unit, s.left), (calendar::WORKING, s.allowance - 5));
+        // Las bajas siguen en días naturales.
+        create(&conn, input(e, "baja", "2026-03-06", "2026-03-09")).unwrap();
+        assert_eq!(days_in_range(&conn, e, "baja", jan1, dec31).unwrap(), 4);
     }
 }

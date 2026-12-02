@@ -10,6 +10,7 @@ use tauri::State;
 
 use crate::dashboard::{self, Dashboard};
 use crate::absences::{self, Absence, AbsenceInput, VacationSummary};
+use crate::calendar::{self, DayCount, Holiday, HolidayInput, WorkSettings};
 use crate::analytics::{self, Analytics};
 use crate::attachments::Photo;
 use crate::backup::{self, BackupStatus, ExportResult};
@@ -344,6 +345,43 @@ pub fn delete_absence(state: State<AppState>, id: i64) -> AppResult<i64> {
 #[tauri::command(async)]
 pub fn vacation_summary(state: State<AppState>, year: i32) -> AppResult<Vec<VacationSummary>> {
     absences::vacation_summary(&*db(&state)?, year)
+}
+
+// --- Calendario laboral -----------------------------------------------------
+
+#[tauri::command(async)]
+pub fn list_holidays(state: State<AppState>, year: i32) -> AppResult<Vec<Holiday>> {
+    calendar::list_holidays(&*db(&state)?, year)
+}
+
+#[tauri::command(async)]
+pub fn save_holiday(state: State<AppState>, input: HolidayInput) -> AppResult<Holiday> {
+    calendar::save_holiday(&*db(&state)?, input)
+}
+
+#[tauri::command(async)]
+pub fn delete_holiday(state: State<AppState>, id: i64) -> AppResult<i64> {
+    calendar::delete_holiday(&*db(&state)?, id)
+}
+
+#[tauri::command(async)]
+pub fn add_national_holidays(state: State<AppState>, year: i32) -> AppResult<usize> {
+    calendar::add_national_holidays(&*db(&state)?, year)
+}
+
+#[tauri::command(async)]
+pub fn work_settings(state: State<AppState>) -> AppResult<WorkSettings> {
+    calendar::work_settings(&*db(&state)?)
+}
+
+#[tauri::command(async)]
+pub fn set_vacation_counting(state: State<AppState>, mode: String, adjust_allowances: bool) -> AppResult<()> {
+    calendar::set_vacation_counting(&*db(&state)?, &mode, adjust_allowances)
+}
+
+#[tauri::command(async)]
+pub fn count_absence_days(state: State<AppState>, employee_id: i64, from: String, to: String) -> AppResult<DayCount> {
+    calendar::count_days(&*db(&state)?, employee_id, &from, &to)
 }
 
 // --- Papelera -------------------------------------------------------------

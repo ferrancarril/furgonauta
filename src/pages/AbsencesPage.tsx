@@ -4,6 +4,7 @@ import {
   Badge,
   Button,
   Card,
+  Drawer,
   Group,
   Loader,
   Modal,
@@ -21,7 +22,7 @@ import {
 import { DatePickerInput } from "@mantine/dates";
 import { useForm } from "@mantine/form";
 import { notifications } from "@mantine/notifications";
-import { IconPlus } from "@tabler/icons-react";
+import { IconCalendarEvent, IconPlus } from "@tabler/icons-react";
 import dayjs from "dayjs";
 
 import {
@@ -30,10 +31,13 @@ import {
   type Absence,
   type AbsenceInput,
   type AbsenceKind,
+  type DayCount,
   type EmployeeListItem,
+  type Holiday,
   type VacationSummary,
 } from "../api";
 import MonthNav from "../components/MonthNav";
+import WorkCalendar from "../components/WorkCalendar";
 import { fmtDate, monthRange } from "../lib/format";
 import { deleteWithUndo } from "../lib/undo";
 import { ABSENCE_COLOR, ABSENCE_LABEL, toOptions } from "../lib/labels";
@@ -77,7 +81,32 @@ function AbsenceForm({
     },
   });
   const [start, end] = form.values.range;
-  const days = start && end ? dayjs(end).diff(dayjs(start), "day") + 1 : 0;
+  const employeeId = form.values.employeeId;
+  const kind = form.values.kind;
+  // Días naturales y laborables de esa persona (con sus días libres y los festivos).
+  const [count, setCount] = useState<DayCount | null>(null);
+  useEffect(() => {
+    if (!employeeId || !start || !end) {
+      setCount(null);
+      return;
+    }
+    api
+      .countAbsenceDays(Number(employeeId), start, end)
+      .then(setCount)
+      .catch(() => setCount(null));
+  }, [employeeId, start, end]);
+
+  const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+  const natural = (k: number) => n(k, "día natural", "días naturales");
+  const description = !start || !end
+    ? "Elige el primer y el último día"
+    : !count
+      ? natural(dayjs(end).diff(dayjs(start), "day") + 1)
+      : kind === "vacaciones"
+        ? `${natural(count.natural)} · ${n(count.working, "laborable", "laborables")}. Gasta ${n(count.vacation, "día", "días")} de vacaciones`
+        : kind === "baja"
+          ? `${natural(count.natural)} (así cuenta la Seguridad Social) · ${n(count.working, "laborable", "laborables")} sin trabajar`
+          : `${natural(count.natural)} · ${n(count.working, "laborable", "laborables")}`;
 
   async function submit(v: FormValues) {
     setSaving(true);
@@ -119,12 +148,17 @@ function AbsenceForm({
         <DatePickerInput
           type="range"
           label="Días"
-          description={days > 0 ? `${days} días naturales` : "Elige el primer y el último día"}
+          description={description}
           valueFormat="DD/MM/YYYY"
           allowSingleDateInRange
           required
           {...form.getInputProps("range")}
         />
+        {count && count.holidays.length > 0 && (
+          <Text size="xs" c="dimmed" mt={-8}>
+            Festivos en esas fechas: {count.holidays.map((h) => `${dayjs(h.holidayDate).format("D/M")} ${h.name}`).join(", ")}
+          </Text>
+        )}
         <TextInput label="Notas" {...form.getInputProps("notes")} />
         {error && <Alert color="red">{error}</Alert>}
         <Group justify="space-between">
@@ -154,6 +188,8 @@ export default function AbsencesPage() {
   const [employees, setEmployees] = useState<EmployeeListItem[]>([]);
   const [absences, setAbsences] = useState<Absence[] | null>(null);
   const [summary, setSummary] = useState<VacationSummary[]>([]);
+  const [holidays, setHolidays] = useState<Holiday[]>([]);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [modal, setModal] = useState<{ absence: Absence | null; initial?: { employeeId: number; date: string }; key: number } | null>(null);
 
@@ -163,7 +199,13 @@ export default function AbsencesPage() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [e, a, s] = await Promise.all([api.listEmployees(true), api.listAbsences(from, to), api.vacationSummary(year)]);
+      const [e, a, s, h] = await Promise.all([
+        api.listEmployees(true),
+        api.listAbsences(from, to),
+        api.vacationSummary(year),
+        api.listHolidays(year),
+      ]);
+      setHolidays(h);
       // También quien dejó la empresa durante este mes: sus ausencias siguen contando.
       setEmployees(e.filter((x) => x.active || (x.deactivatedOn != null && x.deactivatedOn >= from)));
       setAbsences(a);
@@ -186,6 +228,9 @@ export default function AbsencesPage() {
     absences?.find((a) => a.employeeId === employeeId && a.startDate <= date && a.endDate >= date);
 
   const todayIso = dayjs().format("YYYY-MM-DD");
+  const holidayOn = new Map(holidays.map((h) => [h.holidayDate, h.name]));
+  // Día ISO de la semana (1 = lunes … 7 = domingo), como en la ficha del trabajador.
+  const isoDay = (d: dayjs.Dayjs) => String(d.day() === 0 ? 7 : d.day());
 
   return (
     <Stack gap="lg">
@@ -196,6 +241,9 @@ export default function AbsencesPage() {
         </div>
         <Group gap="xs">
           <MonthNav month={month} onChange={setMonth} />
+          <Button variant="default" leftSection={<IconCalendarEvent size={18} />} onClick={() => setCalendarOpen(true)}>
+            Calendario laboral
+          </Button>
           <Button leftSection={<IconPlus size={18} />} onClick={() => setModal({ absence: null, key: Date.now() })}>
             Nueva ausencia
           </Button>
@@ -235,22 +283,37 @@ export default function AbsencesPage() {
                   {days.map((d) => {
                     const weekend = d.day() === 0 || d.day() === 6;
                     const iso = d.format("YYYY-MM-DD");
-                    return (
+                    const holiday = holidayOn.get(iso);
+                    const cell = (
                       <Table.Th
                         key={iso}
                         ta="center"
                         py={4}
                         style={{
-                          background: iso === todayIso ? "var(--mantine-color-indigo-0)" : weekend ? "var(--mantine-color-gray-1)" : undefined,
+                          background:
+                            iso === todayIso
+                              ? "var(--mantine-color-indigo-0)"
+                              : holiday
+                                ? "var(--mantine-color-red-1)"
+                                : weekend
+                                  ? "var(--mantine-color-gray-1)"
+                                  : undefined,
                         }}
                       >
-                        <Text size="10px" c="dimmed" lh={1}>
+                        <Text size="10px" c={holiday ? "red.8" : "dimmed"} lh={1}>
                           {d.format("dd").charAt(0).toUpperCase()}
                         </Text>
-                        <Text size="xs" fw={600} lh={1.4}>
+                        <Text size="xs" fw={600} lh={1.4} c={holiday ? "red.8" : undefined}>
                           {d.date()}
                         </Text>
                       </Table.Th>
+                    );
+                    return holiday ? (
+                      <Tooltip key={iso} label={`Festivo: ${holiday}`}>
+                        {cell}
+                      </Tooltip>
+                    ) : (
+                      cell
                     );
                   })}
                 </Table.Tr>
@@ -266,12 +329,13 @@ export default function AbsencesPage() {
                     {days.map((d) => {
                       const iso = d.format("YYYY-MM-DD");
                       const a = absenceOn(e.id, iso);
-                      const weekend = d.day() === 0 || d.day() === 6;
+                      // Sombreado: los días que esa persona no trabaja (según su ficha) y los festivos.
+                      const off = !e.workDays.includes(isoDay(d)) || holidayOn.has(iso);
                       return (
                         <Table.Td
                           key={iso}
                           p={2}
-                          style={{ cursor: "pointer", background: weekend ? "var(--mantine-color-gray-0)" : undefined }}
+                          style={{ cursor: "pointer", background: off ? "var(--mantine-color-gray-1)" : undefined }}
                           onClick={() =>
                             setModal(a ? { absence: a, key: Date.now() } : { absence: null, initial: { employeeId: e.id, date: iso }, key: Date.now() })
                           }
@@ -309,9 +373,14 @@ export default function AbsencesPage() {
       </Card>
 
       <div>
-        <Title order={4} mb="sm">
-          Vacaciones {year}
-        </Title>
+        <Group gap="xs" mb="sm" align="baseline">
+          <Title order={4}>Vacaciones {year}</Title>
+          {summary.length > 0 && (
+            <Text size="sm" c="dimmed">
+              en días {summary[0].unit}
+            </Text>
+          )}
+        </Group>
         <SimpleGrid cols={{ base: 2, lg: 3 }}>
           {summary.map((s) => {
             const pctUsed = s.allowance > 0 ? (s.used / s.allowance) * 100 : 0;
@@ -331,13 +400,23 @@ export default function AbsencesPage() {
                   <Progress.Section value={Math.min(pctPlanned, 100 - Math.min(pctUsed, 100))} color="blue.3" />
                 </Progress.Root>
                 <Text size="xs" c="dimmed" mt={4}>
-                  {s.used} disfrutados · {s.planned} planificados · {s.allowance} al año
+                  {s.used} disfrutados · {s.planned} planificados · {s.allowance} {s.unit} al año
                 </Text>
               </Card>
             );
           })}
         </SimpleGrid>
       </div>
+
+      <Drawer
+        opened={calendarOpen}
+        onClose={() => setCalendarOpen(false)}
+        position="right"
+        size="lg"
+        title={<Text fw={600} size="lg">Calendario laboral</Text>}
+      >
+        {calendarOpen && <WorkCalendar initialYear={year} onChanged={load} />}
+      </Drawer>
 
       <Modal
         opened={modal !== null}

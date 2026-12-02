@@ -1,0 +1,245 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  ActionIcon,
+  Alert,
+  Badge,
+  Button,
+  Checkbox,
+  Divider,
+  Group,
+  Loader,
+  SegmentedControl,
+  Select,
+  Stack,
+  Table,
+  Text,
+  TextInput,
+  Title,
+  Tooltip,
+} from "@mantine/core";
+import { DateInput } from "@mantine/dates";
+import { notifications } from "@mantine/notifications";
+import { IconChevronLeft, IconChevronRight, IconFlag, IconPlus, IconTrash } from "@tabler/icons-react";
+import dayjs from "dayjs";
+
+import { api, errorMessage, type Holiday, type WorkSettings } from "../api";
+import { capitalize } from "../lib/format";
+import { deleteWithUndo } from "../lib/undo";
+
+type Counting = WorkSettings["vacationCounting"];
+type Scope = Holiday["scope"];
+
+export const SCOPE_LABEL: Record<Scope, string> = {
+  nacional: "Nacional",
+  autonomico: "Autonómico",
+  local: "Local",
+  empresa: "De empresa",
+};
+const SCOPE_COLOR: Record<Scope, string> = { nacional: "red", autonomico: "orange", local: "grape", empresa: "gray" };
+
+/** Ajustes del calendario laboral: cómo se cuentan las vacaciones y los festivos de cada año. */
+export default function WorkCalendar({ initialYear, onChanged }: { initialYear: number; onChanged: () => void }) {
+  const [year, setYear] = useState(initialYear);
+  const [holidays, setHolidays] = useState<Holiday[] | null>(null);
+  const [saved, setSaved] = useState<Counting | null>(null);
+  const [counting, setCounting] = useState<Counting>("naturales");
+  const [adjust, setAdjust] = useState(true);
+  const [date, setDate] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [scope, setScope] = useState<Scope>("local");
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    api
+      .listHolidays(year)
+      .then(setHolidays)
+      .catch((e) => setError(errorMessage(e)));
+  }, [year]);
+
+  useEffect(load, [load]);
+
+  useEffect(() => {
+    api
+      .workSettings()
+      .then((s) => {
+        setSaved(s.vacationCounting);
+        setCounting(s.vacationCounting);
+      })
+      .catch((e) => setError(errorMessage(e)));
+  }, []);
+
+  async function saveCounting() {
+    try {
+      await api.setVacationCounting(counting, adjust);
+      notifications.show({ color: "teal", message: `Las vacaciones se cuentan ahora en días ${counting}` });
+      setSaved(counting);
+      onChanged();
+    } catch (e) {
+      notifications.show({ color: "red", message: errorMessage(e) });
+    }
+  }
+
+  async function addNational() {
+    try {
+      const n = await api.addNationalHolidays(year);
+      notifications.show({
+        color: "teal",
+        message: n > 0 ? `Añadidos ${n} festivos nacionales de ${year}` : `Ya estaban todos los festivos nacionales de ${year}`,
+      });
+      load();
+      onChanged();
+    } catch (e) {
+      notifications.show({ color: "red", message: errorMessage(e) });
+    }
+  }
+
+  async function addHoliday() {
+    if (!date || !name.trim()) return;
+    try {
+      await api.saveHoliday({ holidayDate: date, name, scope });
+      setDate(null);
+      setName("");
+      if (dayjs(date).year() !== year) setYear(dayjs(date).year());
+      else load();
+      onChanged();
+    } catch (e) {
+      notifications.show({ color: "red", message: errorMessage(e) });
+    }
+  }
+
+  async function remove(h: Holiday) {
+    await deleteWithUndo(() => api.deleteHoliday(h.id), "Festivo", () => {
+      load();
+      onChanged();
+    });
+  }
+
+  return (
+    <Stack gap="lg">
+      <div>
+        <Title order={5} mb={4}>
+          Cómo se cuentan las vacaciones
+        </Title>
+        <Text size="sm" c="dimmed" mb="sm">
+          La ley da 30 días naturales al año. Muchos convenios los cuentan en días laborables (22 de lunes a viernes,
+          26 con sábados): así los fines de semana, los días libres de cada uno y los festivos no gastan vacaciones.
+          Las bajas se cuentan siempre en días naturales.
+        </Text>
+        <SegmentedControl
+          fullWidth
+          value={counting}
+          onChange={(v) => setCounting(v as Counting)}
+          data={[
+            { value: "naturales", label: "Días naturales" },
+            { value: "laborables", label: "Días laborables" },
+          ]}
+        />
+        {saved !== null && counting !== saved && (
+          <Stack gap="xs" mt="sm">
+            <Checkbox
+              checked={adjust}
+              onChange={(e) => setAdjust(e.currentTarget.checked)}
+              label={
+                counting === "laborables"
+                  ? "Cambiar también los 30 días al año de cada trabajador a 22 (o 26 si trabaja sábados)"
+                  : "Cambiar también los 22 o 26 días al año de cada trabajador a 30"
+              }
+            />
+            <Group>
+              <Button size="xs" onClick={saveCounting}>
+                Guardar el cambio
+              </Button>
+              <Button size="xs" variant="default" onClick={() => setCounting(saved)}>
+                Dejarlo como estaba
+              </Button>
+            </Group>
+          </Stack>
+        )}
+      </div>
+
+      <Divider />
+
+      <div>
+        <Group justify="space-between" mb="xs">
+          <Title order={5}>Festivos</Title>
+          <Group gap={4}>
+            <ActionIcon variant="default" onClick={() => setYear((y) => y - 1)} aria-label="Año anterior">
+              <IconChevronLeft size={16} />
+            </ActionIcon>
+            <Text fw={600} w={50} ta="center">
+              {year}
+            </Text>
+            <ActionIcon variant="default" onClick={() => setYear((y) => y + 1)} aria-label="Año siguiente">
+              <IconChevronRight size={16} />
+            </ActionIcon>
+          </Group>
+        </Group>
+        <Text size="sm" c="dimmed" mb="sm">
+          Añade los nacionales con el botón y después los de tu comunidad (p. ej. Jueves Santo) y los 2 locales de tu
+          municipio. Si tu comunidad pasa un festivo del domingo al lunes, cambia la fecha.
+        </Text>
+        <Button variant="light" leftSection={<IconFlag size={16} />} onClick={addNational} mb="sm">
+          Añadir festivos nacionales de {year}
+        </Button>
+
+        <Group align="flex-end" gap="xs" mb="sm" wrap="nowrap">
+          <DateInput label="Día" valueFormat="DD/MM/YYYY" value={date} onChange={setDate} w={140} />
+          <TextInput
+            label="Nombre"
+            placeholder="San Isidro, fiesta patronal…"
+            value={name}
+            onChange={(e) => setName(e.currentTarget.value)}
+            style={{ flex: 1 }}
+          />
+          <Select
+            label="Tipo"
+            data={Object.entries(SCOPE_LABEL).map(([value, label]) => ({ value, label }))}
+            value={scope}
+            onChange={(v) => v && setScope(v as Scope)}
+            allowDeselect={false}
+            w={140}
+          />
+          <Button leftSection={<IconPlus size={16} />} onClick={addHoliday} disabled={!date || !name.trim()}>
+            Añadir
+          </Button>
+        </Group>
+
+        {error && <Alert color="red">{error}</Alert>}
+        {holidays === null ? (
+          <Loader size="sm" />
+        ) : holidays.length === 0 ? (
+          <Text size="sm" c="dimmed">
+            No hay festivos apuntados para {year}.
+          </Text>
+        ) : (
+          <Table verticalSpacing={6}>
+            <Table.Tbody>
+              {holidays.map((h) => (
+                <Table.Tr key={h.id}>
+                  <Table.Td w={150}>
+                    <Text size="sm">{capitalize(dayjs(h.holidayDate).format("ddd D MMM"))}</Text>
+                  </Table.Td>
+                  <Table.Td>
+                    <Text size="sm">{h.name}</Text>
+                  </Table.Td>
+                  <Table.Td w={110}>
+                    <Badge size="sm" variant="light" color={SCOPE_COLOR[h.scope]}>
+                      {SCOPE_LABEL[h.scope]}
+                    </Badge>
+                  </Table.Td>
+                  <Table.Td w={40}>
+                    <Tooltip label="Quitar festivo">
+                      <ActionIcon variant="subtle" color="red" onClick={() => remove(h)} aria-label="Quitar festivo">
+                        <IconTrash size={16} />
+                      </ActionIcon>
+                    </Tooltip>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        )}
+      </div>
+    </Stack>
+  );
+}

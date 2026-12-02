@@ -100,6 +100,7 @@ const EMPLOYEES: &[Col] = &[
     col("license_expiry", "Caducidad carnet", false, "", ""),
     col("cap_expiry", "Caducidad CAP", false, "", ""),
     col("card_expiry", "Caducidad tarjeta tacógrafo", false, "", ""),
+    col("saturdays", "Trabaja los sábados", false, "No", "Sí si trabaja de lunes a sábado (si no se indica: de lunes a viernes)"),
     col("notes", "Notas", false, "", ""),
 ];
 
@@ -475,6 +476,11 @@ fn import_row(conn: &Connection, kind: &str, row: &Row) -> AppResult<String> {
                 professional_driver: row.contains_key("cap_expiry") || row.contains_key("card_expiry"),
                 cap_expiry: date(row, "cap_expiry", "Caducidad CAP")?,
                 tachograph_card_expiry: date(row, "card_expiry", "Caducidad tarjeta tacógrafo")?,
+                work_days: if choice(row, "saturdays", "Trabaja los sábados", YES_NO, Some("0"))?.as_deref() == Some("1") {
+                    "123456".into()
+                } else {
+                    crate::calendar::DEFAULT_WORK_DAYS.into()
+                },
                 costs_from: None,
             };
             Ok(employees::create(conn, input)?.name)

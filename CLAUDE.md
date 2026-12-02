@@ -94,6 +94,11 @@ installer (uploaded as an artifact). Pushing a tag `vX.Y.Z` also creates a GitHu
 - **Odometer:** a reading with `reset = 1` starts a new count. Never compute distance as
   max − min. Use `odometer::km_between`, which adds up the gaps between consecutive readings and
   skips the jump at a reset.
+- **Counting absence days:** use `calendar::Calendar`, which knows the `holidays` table, each
+  employee's `work_days` (ISO weekday digits, `"12345"` = Mon–Fri) and the
+  `vacations.counting` setting (`naturales`/`laborables`). Holiday balances go through
+  `absences::vacation_days_in_range`; sick leave (`baja`) is always counted in calendar days
+  (`days_in_range`), the way the Seguridad Social counts it.
 - **Files** (ticket and expense photos, archived documents) live under `adjuntos/{tickets,gastos,documentos}`
   in the data folder, referenced by file name in the DB. Backup zips use `/` paths so they restore on
   any OS.

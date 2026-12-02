@@ -30,6 +30,10 @@ import type {
   Photo,
   Reading,
   ReadingEntry,
+  DayCount,
+  Holiday,
+  HolidayInput,
+  WorkSettings,
   SpecialJob,
   SpecialJobInput,
   Team,
@@ -132,6 +136,16 @@ export const api = {
   updateAbsence: (id: number, input: AbsenceInput) => invoke<Absence>("update_absence", { id, input }),
   deleteAbsence: (id: number) => invoke<TrashId>("delete_absence", { id }),
   vacationSummary: (year: number) => invoke<VacationSummary[]>("vacation_summary", { year }),
+
+  listHolidays: (year: number) => invoke<Holiday[]>("list_holidays", { year }),
+  saveHoliday: (input: HolidayInput) => invoke<Holiday>("save_holiday", { input }),
+  deleteHoliday: (id: number) => invoke<TrashId>("delete_holiday", { id }),
+  addNationalHolidays: (year: number) => invoke<number>("add_national_holidays", { year }),
+  workSettings: () => invoke<WorkSettings>("work_settings"),
+  setVacationCounting: (mode: WorkSettings["vacationCounting"], adjustAllowances: boolean) =>
+    invoke<void>("set_vacation_counting", { mode, adjustAllowances }),
+  countAbsenceDays: (employeeId: number, from: string, to: string) =>
+    invoke<DayCount>("count_absence_days", { employeeId, from, to }),
 
   listTrash: () => invoke<TrashItem[]>("list_trash"),
   restoreFromTrash: (id: TrashId) => invoke<void>("restore_from_trash", { id }),

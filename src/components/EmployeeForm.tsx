@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Button, Divider, Group, NumberInput, Select, SimpleGrid, Stack, Switch, Text, TextInput, Textarea } from "@mantine/core";
+import { Alert, Button, Chip, Divider, Group, NumberInput, Select, SimpleGrid, Stack, Switch, Text, TextInput, Textarea } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
 import { useForm } from "@mantine/form";
 import dayjs from "dayjs";
@@ -7,6 +7,16 @@ import dayjs from "dayjs";
 import { api, errorMessage, type ContractType, type Employee, type EmployeeInput, type Role } from "../api";
 import { fromCents, toCents } from "../lib/format";
 import { CONTRACT_LABEL, ROLE_LABEL, toOptions } from "../lib/labels";
+
+const WEEKDAYS: [string, string][] = [
+  ["1", "Lunes"],
+  ["2", "Martes"],
+  ["3", "Miércoles"],
+  ["4", "Jueves"],
+  ["5", "Viernes"],
+  ["6", "Sábado"],
+  ["7", "Domingo"],
+];
 
 interface FormValues {
   name: string;
@@ -23,6 +33,8 @@ interface FormValues {
   licenseExpiry: string | null;
   capExpiry: string | null;
   professionalDriver: boolean;
+  /** Días ISO que trabaja ("1" = lunes … "7" = domingo). */
+  workDays: string[];
   tachographCardExpiry: string | null;
   costsFrom: string | null;
 }
@@ -56,10 +68,14 @@ export default function EmployeeForm({
       licenseExpiry: employee?.licenseExpiry ?? null,
       capExpiry: employee?.capExpiry ?? null,
       professionalDriver: employee?.professionalDriver ?? false,
+      workDays: (employee?.workDays ?? "12345").split(""),
       tachographCardExpiry: employee?.tachographCardExpiry ?? null,
       costsFrom: dayjs().startOf("month").format("YYYY-MM-DD"),
     },
-    validate: { name: (v) => (v.trim() ? null : "Indica el nombre") },
+    validate: {
+      name: (v) => (v.trim() ? null : "Indica el nombre"),
+      workDays: (v) => (v.length ? null : "Marca al menos un día"),
+    },
   });
   const isDriver = form.values.role === "conductor";
   const costChanged = employee != null && toCents(form.values.monthlyCost) !== employee.monthlyCostCents;
@@ -82,6 +98,7 @@ export default function EmployeeForm({
       licenseExpiry: v.licenseExpiry,
       capExpiry: v.professionalDriver ? v.capExpiry : null,
       professionalDriver: v.professionalDriver,
+      workDays: [...v.workDays].sort().join(""),
       tachographCardExpiry: v.professionalDriver ? v.tachographCardExpiry : null,
       costsFrom: costChanged ? v.costsFrom : null,
     };
@@ -131,13 +148,36 @@ export default function EmployeeForm({
           <DateInput label="Fin de contrato" description="Si es temporal" {...dateProps} {...form.getInputProps("contractEnd")} />
           <NumberInput
             label="Vacaciones al año"
-            description="Días naturales"
+            description="30 naturales o 22 laborables (26 con sábados), según el calendario laboral"
             min={0}
             max={60}
             allowDecimal={false}
             {...form.getInputProps("vacationDaysPerYear")}
           />
         </SimpleGrid>
+
+        <div>
+          <Text size="sm" fw={500}>
+            Días que trabaja
+          </Text>
+          <Text size="xs" c="dimmed" mb={6}>
+            Los demás son sus días libres: no gastan vacaciones si se cuentan en laborables.
+          </Text>
+          <Chip.Group multiple {...form.getInputProps("workDays")}>
+            <Group gap={6}>
+              {WEEKDAYS.map(([value, label]) => (
+                <Chip key={value} value={value} size="sm">
+                  {label}
+                </Chip>
+              ))}
+            </Group>
+          </Chip.Group>
+          {form.errors.workDays && (
+            <Text size="xs" c="red" mt={4}>
+              {form.errors.workDays}
+            </Text>
+          )}
+        </div>
 
         {costChanged && (
           <Alert color="blue" variant="light" title="Has cambiado el coste mensual">

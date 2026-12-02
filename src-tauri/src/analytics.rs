@@ -320,7 +320,7 @@ pub fn build(conn: &Connection, from_month: &str, to_month: &str) -> AppResult<A
             params![e.id, from, to],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        let vacation_days = absences::days_in_range(conn, e.id, "vacaciones", range_start, range_end)?;
+        let vacation_days = absences::vacation_days_in_range(conn, e.id, range_start, range_end)?;
         let sick_days = absences::days_in_range(conn, e.id, "baja", range_start, range_end)?;
         if !e.active && cost == 0 && fines_count == 0 && vacation_days == 0 && sick_days == 0 {
             continue;

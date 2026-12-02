@@ -3,6 +3,7 @@ mod analytics;
 mod attachments;
 mod backup;
 mod bindings;
+mod calendar;
 mod commands;
 mod dashboard;
 mod db;
@@ -172,6 +173,13 @@ pub fn run() {
             commands::create_special_job,
             commands::update_special_job,
             commands::delete_special_job,
+            commands::list_holidays,
+            commands::save_holiday,
+            commands::delete_holiday,
+            commands::add_national_holidays,
+            commands::work_settings,
+            commands::set_vacation_counting,
+            commands::count_absence_days,
             commands::list_absences,
             commands::create_absence,
             commands::update_absence,

@@ -35,6 +35,8 @@ pub struct EmployeeInput {
     pub professional_driver: bool,
     pub cap_expiry: Option<String>,
     pub tachograph_card_expiry: Option<String>,
+    /// Días de la semana que trabaja (1 = lunes … 7 = domingo), p. ej. "12345" o "123456".
+    pub work_days: String,
     /// Si cambia el coste mensual, desde qué fecha vale (por defecto, hoy).
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -62,6 +64,7 @@ pub struct Employee {
     pub professional_driver: bool,
     pub cap_expiry: Option<String>,
     pub tachograph_card_expiry: Option<String>,
+    pub work_days: String,
     pub active: bool,
     /// Día en que dejó la empresa (si está archivado).
     pub deactivated_on: Option<String>,
@@ -124,7 +127,7 @@ pub struct EmployeeListItem {
 
 const COLUMNS: &str = "id, name, dni, phone, notes, role, contract_type, hire_date, contract_end, \
     monthly_cost_cents, vacation_days_per_year, license_types, license_expiry, cap_expiry, \
-    tachograph_card_expiry, active, created_at, updated_at, deactivated_on, professional_driver";
+    tachograph_card_expiry, active, created_at, updated_at, deactivated_on, professional_driver, work_days";
 
 fn from_row(r: &Row) -> rusqlite::Result<Employee> {
     Ok(Employee {
@@ -146,6 +149,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Employee> {
         active: r.get(15)?,
         deactivated_on: r.get(18)?,
         professional_driver: r.get(19)?,
+        work_days: r.get(20)?,
         created_at: r.get(16)?,
         updated_at: r.get(17)?,
     })
@@ -201,6 +205,7 @@ fn validate(input: EmployeeInput) -> AppResult<EmployeeInput> {
         } else {
             None
         },
+        work_days: crate::calendar::normalize_work_days(&input.work_days)?,
         costs_from: clean_date(input.costs_from, "fecha del nuevo coste")?,
     })
 }
@@ -266,12 +271,12 @@ pub fn create(conn: &Connection, input: EmployeeInput) -> AppResult<Employee> {
     tx.execute(
         "INSERT INTO employees (name, dni, phone, notes, role, contract_type, hire_date, \
          contract_end, monthly_cost_cents, vacation_days_per_year, license_types, license_expiry, \
-         cap_expiry, tachograph_card_expiry, professional_driver) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+         cap_expiry, tachograph_card_expiry, professional_driver, work_days) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
             e.name, e.dni, e.phone, e.notes, e.role, e.contract_type, e.hire_date, e.contract_end,
             e.monthly_cost_cents, e.vacation_days_per_year, e.license_types, e.license_expiry,
-            e.cap_expiry, e.tachograph_card_expiry, e.professional_driver
+            e.cap_expiry, e.tachograph_card_expiry, e.professional_driver, e.work_days
         ],
     )?;
     let id = tx.last_insert_rowid();
@@ -303,12 +308,12 @@ pub fn update(conn: &Connection, id: i64, input: EmployeeInput) -> AppResult<Emp
         "UPDATE employees SET name = ?1, dni = ?2, phone = ?3, notes = ?4, role = ?5, \
          contract_type = ?6, hire_date = ?7, contract_end = ?8, monthly_cost_cents = ?9, \
          vacation_days_per_year = ?10, license_types = ?11, license_expiry = ?12, \
-         cap_expiry = ?13, tachograph_card_expiry = ?14, professional_driver = ?15, \
-         updated_at = datetime('now', 'localtime') WHERE id = ?16",
+         cap_expiry = ?13, tachograph_card_expiry = ?14, professional_driver = ?15, work_days = ?16, \
+         updated_at = datetime('now', 'localtime') WHERE id = ?17",
         params![
             e.name, e.dni, e.phone, e.notes, e.role, e.contract_type, e.hire_date, e.contract_end,
             e.monthly_cost_cents, e.vacation_days_per_year, e.license_types, e.license_expiry,
-            e.cap_expiry, e.tachograph_card_expiry, e.professional_driver, id
+            e.cap_expiry, e.tachograph_card_expiry, e.professional_driver, e.work_days, id
         ],
     )?;
     if changed == 0 {
@@ -469,6 +474,7 @@ pub mod tests {
             professional_driver: false,
             cap_expiry: None,
             tachograph_card_expiry: None,
+            work_days: crate::calendar::DEFAULT_WORK_DAYS.into(),
             costs_from: None,
         }
     }
