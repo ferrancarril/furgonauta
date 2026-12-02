@@ -1,0 +1,127 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+Furgonauta: an offline Windows desktop app (Tauri 2 + Rust + SQLite, React + TypeScript + Mantine)
+for a small transport company (~23 workers, ~10 vehicles) that delivers furniture and appliances. One
+user, an older, non-technical person, on his own laptop. The README has the feature list and where
+data lives.
+
+- **Everything the user sees is in Spanish**, in plain words (no jargon), and so are code comments,
+  commit messages and the README. Keep it that way.
+- No code signing (the owner doesn't want to pay for it). The installer is unsigned NSIS, per user.
+- Never put real company data (workers, DNIs, salaries, plates…) in the repo, tests or commits: the
+  repo may become public. Demo and test data are invented (`src-tauri/src/seed.rs`).
+
+## Commands
+
+```sh
+npm ci                     # frontend deps
+npm run app                # dev app with the real data folder (hot reload)
+npm run demo               # dev app with a separate demo DB, auto-seeded (use this to try things)
+npm run typecheck          # tsc --noEmit
+npm run build              # typecheck + vite build (dist/ is needed before any cargo build/test)
+npm run bindings           # regenerate src/bindings.ts after changing a Rust type the UI uses
+npm run installer          # NSIS installer in src-tauri/target/release/bundle/nsis/
+
+cd src-tauri
+cargo test                                  # all backend tests (also rewrites src/bindings.ts)
+cargo test dashboard::tests::reminds        # one test (filter by path/name substring)
+cargo clippy --all-targets -- -D warnings   # CI treats warnings as errors
+```
+
+- `tauri::generate_context!` needs `dist/` to exist, so on a fresh checkout run `npm run build` before
+  `cargo test`.
+- While the dev app is running on Windows its exe is locked, so a `cargo test` that relinks it can fail.
+  Use another target dir for tests then (`CARGO_TARGET_DIR=<somewhere outside the repo>`); never
+  leave a build folder inside the repo.
+- Env vars: `FURGONAUTA_DEMO=1` (same as `--demo`), `FURGONAUTA_DATA_DIR=<dir>` (isolated data
+  folder, used for end-to-end tests).
+
+## CI and releases
+
+`.github/workflows/ci.yml` runs on Windows for pushes to `main` and for PRs: `npm run build`,
+`cargo test --locked`, a check that `src/bindings.ts` is unchanged, `clippy -D warnings`, and the
+installer (uploaded as an artifact). Pushing a tag `vX.Y.Z` also creates a GitHub Release with
+`Furgonauta_X.Y.Z_x64-setup.exe`; the job fails if the tag doesn't match the built version.
+
+- To release, bump `version` in **all three**: `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`,
+  `package.json`.
+- `tauri build` refuses to run if the npm `@tauri-apps/api` and the Rust `tauri` crate differ in
+  minor version. The npm packages are pinned with `~2.12.x` for that reason; upgrade both sides
+  together.
+- Actions are pinned by commit SHA with the version in a comment.
+
+## Architecture
+
+### Backend (`src-tauri/src`)
+
+- **One module per domain** (`vehicles`, `odometer`, `employees`, `fuel`, `expenses`, `teams`,
+  `absences`, `documents`, `analytics`, `dashboard`, `backup`, `exports`, `imports`, `trash`,
+  `settings`). Each has plain functions taking `&rusqlite::Connection` and its own `#[cfg(test)]`
+  tests against `db::open_in_memory()`. Test fixtures such as `vehicles::tests::sample` and
+  `employees::tests::sample` are reused across modules.
+- **`commands.rs`** is a thin `#[tauri::command(async)]` layer: lock `AppState.db` (one
+  `Mutex<Connection>`), call the domain function. A new command must also be registered in the
+  `invoke_handler` list in `lib.rs` and get a typed wrapper in `src/api.ts`.
+- **Transactions:** use `util::atomic` / `util::Atomic` (SAVEPOINT based, so they nest), never
+  `conn.transaction()`. Domain functions call each other inside one another's transactions, and the
+  Excel import runs real create functions inside `util::dry_run` (rolled back) to build its preview.
+- **Storage conventions:** money in integer cents (`*_cents`), litres in hundredths
+  (`liters_centis`), dates as ISO `YYYY-MM-DD` text, months as `YYYY-MM`. Fixed-value strings are
+  enforced by SQL `CHECK`s and exposed to TS as unions via `#[ts(type = "...")]`.
+- **Migrations:** `src-tauri/migrations/NNN_*.sql`, listed in `db.rs` `MIGRATIONS` and applied by
+  `PRAGMA user_version`. Never edit a published migration; add a new file and append it to the
+  list. Before migrating, `db::open` saves a copy to `copias/antes-de-actualizar-v{N}-…`. It refuses
+  a DB newer than the app. When the schema changes, update `seed.rs` too (demo mode must still
+  start).
+- **Costs change over time:** monthly costs live in `vehicle_cost_history` /
+  `employee_cost_history` (`valid_from`), and retirement in `deactivated_on`. Analytics and dashboard
+  totals must use `vehicles::costs_at` / `employees::cost_at` and the histories, not the current
+  value on the row, or raising a fee would rewrite past months.
+- **Deleting goes through the trash:** `trash::delete(conn, table, id, summary)` stores the whole row
+  as JSON and returns a trash id that the UI uses for "Deshacer". Only tables in `trash::TABLES` can
+  be trashed. `trash::purge` deletes rows and attachment files after `KEEP_DAYS` (90); a new table
+  with files must be added to the purge list in `lib.rs`.
+- **Files** (ticket and expense photos, archived documents) live under `adjuntos/{tickets,gastos,documentos}`
+  in the data folder, referenced by file name in the DB. Backup zips use `/` paths so they restore on
+  any OS.
+- **Data folder:** Tauri `app_data_dir()` for identifier `es.furgonauta` (`demo/` inside it in demo
+  mode). On start, `adopt_legacy_data_dir` renames the folder of the app's old name
+  (`es.gestiontransportes.app`) if the new one doesn't exist yet.
+
+### TS types come from Rust
+
+`src/bindings.ts` is generated by the test in `src-tauri/src/bindings.rs` (ts-rs 11). A new struct
+the UI needs must be added to the `decls![...]` list there. `bigint` is rewritten to `number`. Use
+`#[ts(optional = nullable)]` for optional input fields. `src/api.ts` re-exports these types and
+wraps every `invoke`. Don't hand-edit `bindings.ts`; CI fails if it is stale.
+
+### Frontend (`src`)
+
+- No router. `App.tsx` holds the current `Page` plus an optional `NavIntent` (`action: "new"`,
+  `vehicleId`, `employeeId`, `tab`) so other screens can open a specific record or form. Dashboard
+  alerts are clickable through `alertTarget()` in `DashboardPage.tsx`, which routes by
+  `subject` / `vehicleId` / `employeeId`. Keep it in sync when adding a new kind of alert in
+  `dashboard.rs`.
+- Shared UX helpers, to be used instead of browser dialogs:
+  - `lib/undo.tsx` (`deleteWithUndo`): delete with an undo notification.
+  - `lib/confirm.tsx` (`confirmAction`): Mantine confirmation modal.
+  - `lib/dirty.ts`: `useDirty(id, isDirty)` on forms or sheets with unsaved input; navigation in
+    `App.tsx` awaits `confirmDiscard()`.
+- Global behaviour set in `main.tsx`: larger font sizes (the user is older), modals don't close on an
+  outside click, and Ctrl+Enter submits the focused form. List rows open their edit form on click
+  (`className="clickable-row"`); their action-menu cell calls `stopPropagation` because React bubbles
+  portal clicks.
+- Photos are downscaled in the browser before upload (`lib/files.ts` `preparePhoto`); PDFs pass
+  through.
+- Formatting helpers are in `lib/format.ts` (Spanish number and date formats) and labels for enums in
+  `lib/labels.ts`. Charts use a fixed categorical palette defined in `AnalyticsPage.tsx`; keep the
+  order.
+
+## Windows editing gotcha
+
+On Windows, don't rewrite source files with PowerShell `Get-Content`/`Set-Content` (it double-encodes
+UTF-8 and corrupts the Spanish accents). Use the Edit/Write tools, or .NET with explicit UTF-8.
