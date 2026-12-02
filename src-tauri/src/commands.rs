@@ -10,7 +10,7 @@ use tauri::State;
 
 use crate::dashboard::{self, Dashboard};
 use crate::absences::{self, Absence, AbsenceInput, VacationSummary};
-use crate::calendar::{self, DayCount, Holiday, HolidayInput, OfficialCalendar, WorkSettings};
+use crate::calendar::{self, DayCount, Holiday, HolidayInput, HolidayPlace, HolidayProposal, WorkSettings};
 use crate::analytics::{self, Analytics};
 use crate::attachments::Photo;
 use crate::backup::{self, BackupStatus, ExportResult};
@@ -364,19 +364,19 @@ pub fn delete_holiday(state: State<AppState>, id: i64) -> AppResult<i64> {
     calendar::delete_holiday(&*db(&state)?, id)
 }
 
-#[tauri::command(async)]
-pub fn add_national_holidays(state: State<AppState>, year: i32) -> AppResult<usize> {
-    calendar::add_national_holidays(&*db(&state)?, year)
-}
-
 #[tauri::command]
-pub fn official_calendars() -> Vec<OfficialCalendar> {
-    calendar::official_calendars()
+pub fn holiday_places() -> Vec<HolidayPlace> {
+    calendar::holiday_places()
 }
 
 #[tauri::command(async)]
-pub fn apply_official_calendar(state: State<AppState>, id: String, year: i32) -> AppResult<usize> {
-    calendar::apply_official_calendar(&*db(&state)?, &id, year)
+pub fn propose_holidays(state: State<AppState>, place: String, year: i32) -> AppResult<HolidayProposal> {
+    calendar::propose_holidays(&*db(&state)?, &place, year)
+}
+
+#[tauri::command(async)]
+pub fn add_holidays(state: State<AppState>, place: String, days: Vec<HolidayInput>) -> AppResult<usize> {
+    calendar::add_holidays(&*db(&state)?, &place, days)
 }
 
 #[tauri::command(async)]

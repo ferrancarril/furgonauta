@@ -46,6 +46,8 @@ pub struct HolidayInput {
 pub struct WorkSettings {
     #[ts(type = "\"naturales\" | \"laborables\"")]
     pub vacation_counting: &'static str,
+    /// Sitio con el que se propusieron los festivos la última vez.
+    pub holiday_place: &'static str,
 }
 
 /// Días de una ausencia (o de cualquier periodo) para una persona.
@@ -130,7 +132,7 @@ pub fn vacation_counting(conn: &Connection) -> AppResult<&'static str> {
 }
 
 pub fn work_settings(conn: &Connection) -> AppResult<WorkSettings> {
-    Ok(WorkSettings { vacation_counting: vacation_counting(conn)? })
+    Ok(WorkSettings { vacation_counting: vacation_counting(conn)?, holiday_place: holiday_place(conn)? })
 }
 
 /// Cambia cómo cuenta la empresa las vacaciones. No toca los días al año de nadie (cada ficha
@@ -252,136 +254,144 @@ pub fn easter(year: i32) -> NaiveDate {
     NaiveDate::from_ymd_opt(year, month as u32, day as u32).expect("la Pascua siempre es una fecha válida")
 }
 
-/// Festivos nacionales comunes a toda España. Los autonómicos (p. ej. Jueves Santo en casi todas
-/// las comunidades) y los dos locales de cada municipio los añade cada empresa.
-pub fn national_holidays(year: i32) -> Vec<(NaiveDate, &'static str)> {
-    let day = |m, d| NaiveDate::from_ymd_opt(year, m, d).expect("fecha fija válida");
-    vec![
-        (day(1, 1), "Año Nuevo"),
-        (day(1, 6), "Epifanía del Señor (Reyes)"),
-        (easter(year) - Duration::days(2), "Viernes Santo"),
-        (day(5, 1), "Fiesta del Trabajo"),
-        (day(8, 15), "Asunción de la Virgen"),
-        (day(10, 12), "Fiesta Nacional de España"),
-        (day(11, 1), "Todos los Santos"),
-        (day(12, 6), "Día de la Constitución"),
-        (day(12, 8), "Inmaculada Concepción"),
-        (day(12, 25), "Navidad"),
-    ]
-}
+/// Ajuste: sitio con el que se propusieron los festivos la última vez.
+pub const HOLIDAY_PLACE: &str = "holidays.place";
 
-/// Calendarios oficiales completos (nacionales tal como los aplica la comunidad, autonómicos y
-/// locales), copiados del BOJA y comprobados con el BOE. Cada año hay que añadir el siguiente.
+/// Sitios para los que la app sabe proponer los festivos habituales.
+const PLACES: &[(&str, &str)] = &[("sevilla", "Sevilla (capital)"), ("andalucia", "Otro pueblo de Andalucía")];
+
+/// Años en los que la propuesta de Sevilla capital se ha comparado con lo publicado (BOJA y BOE) y
+/// coincide. Lo comprueba el test `usual_holidays_match_what_was_published`.
+const CHECKED_YEARS: &[i32] = &[2026, 2027];
+
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-pub struct OfficialCalendar {
+pub struct HolidayPlace {
     pub id: &'static str,
     pub name: &'static str,
-    pub years: Vec<i32>,
 }
 
-/// Sevilla capital. Fuentes: Decreto 101/2025 (BOJA 93, 19/05/2025) y Decreto 84/2026 (BOJA 84,
-/// 05/05/2026) para Andalucía; fiestas locales en BOJA 197/2025 y BOJA 210/2026; BOE-A-2025-21667
-/// y BOE-A-2026-21254. Los festivos en domingo pasan al lunes; los de sábado no se mueven.
-const SEVILLA: &[(&str, &str, &str)] = &[
-    ("2026-01-01", "Año Nuevo", "nacional"),
-    ("2026-01-06", "Epifanía del Señor", "nacional"),
-    ("2026-02-28", "Día de Andalucía", "autonomico"),
-    ("2026-04-02", "Jueves Santo", "nacional"),
-    ("2026-04-03", "Viernes Santo", "nacional"),
-    ("2026-04-22", "Miércoles de Feria", "local"),
-    ("2026-05-01", "Fiesta del Trabajo", "nacional"),
-    ("2026-06-04", "Corpus Christi", "local"),
-    ("2026-08-15", "Asunción de la Virgen", "nacional"),
-    ("2026-10-12", "Fiesta Nacional de España", "nacional"),
-    ("2026-11-02", "Lunes siguiente a Todos los Santos", "nacional"),
-    ("2026-12-07", "Lunes siguiente al Día de la Constitución", "nacional"),
-    ("2026-12-08", "Inmaculada Concepción", "nacional"),
-    ("2026-12-25", "Natividad del Señor", "nacional"),
-    ("2027-01-01", "Año Nuevo", "nacional"),
-    ("2027-01-06", "Epifanía del Señor", "nacional"),
-    ("2027-03-01", "Lunes siguiente al Día de Andalucía", "autonomico"),
-    ("2027-03-25", "Jueves Santo", "nacional"),
-    ("2027-03-26", "Viernes Santo", "nacional"),
-    ("2027-04-14", "Miércoles de Feria", "local"),
-    ("2027-05-01", "Fiesta del Trabajo", "nacional"),
-    ("2027-05-27", "Corpus Christi", "local"),
-    ("2027-08-16", "Lunes siguiente a la Asunción", "nacional"),
-    ("2027-10-12", "Fiesta Nacional de España", "nacional"),
-    ("2027-11-01", "Todos los Santos", "nacional"),
-    ("2027-12-06", "Día de la Constitución Española", "nacional"),
-    ("2027-12-08", "Inmaculada Concepción", "nacional"),
-    ("2027-12-25", "Natividad del Señor", "nacional"),
-];
-
-fn official_days(id: &str) -> Option<&'static [(&'static str, &'static str, &'static str)]> {
-    match id {
-        "sevilla" => Some(SEVILLA),
-        _ => None,
-    }
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProposedHoliday {
+    pub holiday_date: String,
+    pub name: String,
+    #[ts(type = "\"nacional\" | \"autonomico\" | \"local\" | \"empresa\"")]
+    pub scope: String,
+    /// Ya está en la lista de festivos.
+    pub saved: bool,
 }
 
-pub fn official_calendars() -> Vec<OfficialCalendar> {
-    let years = |days: &[(&str, &str, &str)]| {
-        let mut y: Vec<i32> = days.iter().filter_map(|(d, _, _)| d[..4].parse().ok()).collect();
-        y.dedup();
-        y
-    };
-    vec![OfficialCalendar { id: "sevilla", name: "Sevilla (capital)", years: years(SEVILLA) }]
+/// Festivos que suelen tocar un año en un sitio, para revisarlos antes de añadirlos.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HolidayProposal {
+    pub place: &'static str,
+    pub year: i32,
+    /// Comparada con lo publicado ese año: coincide.
+    pub checked: bool,
+    pub days: Vec<ProposedHoliday>,
+    /// Festivos nacionales, autonómicos o locales que ya están en la lista de ese año pero no en
+    /// la propuesta (p. ej. uno en domingo que se pasó al lunes). Los de empresa no salen.
+    pub others: Vec<Holiday>,
 }
 
-/// Pone los festivos oficiales de un año. Quita los nacionales genéricos de ese año que no estén
-/// (p. ej. un 1 de noviembre en domingo que allí pasa al lunes); los que se añadieron a mano como
-/// autonómicos, locales o de empresa no se tocan. Devuelve cuántos festivos tiene el año.
-pub fn apply_official_calendar(conn: &Connection, id: &str, year: i32) -> AppResult<usize> {
-    let days = official_days(id).ok_or_else(|| AppError::validation("Calendario oficial no válido"))?;
-    let prefix = format!("{year:04}-");
-    let days: Vec<_> = days.iter().filter(|(d, _, _)| d.starts_with(&prefix)).collect();
-    if days.is_empty() {
-        return Err(AppError::validation(format!(
-            "Todavía no están los festivos oficiales de {year}: añádelos a mano cuando se publiquen"
-        )));
-    }
-    let tx = crate::util::Atomic::begin(conn)?;
-    let dates: Vec<&str> = days.iter().map(|(d, _, _)| *d).collect();
-    let mut stmt = tx.prepare(
-        "SELECT holiday_date FROM holidays WHERE scope = 'nacional' AND holiday_date BETWEEN ?1 AND ?2",
-    )?;
-    let generic = stmt
-        .query_map([format!("{year:04}-01-01"), format!("{year:04}-12-31")], |r| r.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    drop(stmt);
-    for d in generic.iter().filter(|d| !dates.contains(&d.as_str())) {
-        tx.execute("DELETE FROM holidays WHERE holiday_date = ?1", [d])?;
-    }
-    for (date, name, scope) in &days {
-        tx.execute(
-            "INSERT INTO holidays (holiday_date, name, scope) VALUES (?1, ?2, ?3) \
-             ON CONFLICT (holiday_date) DO UPDATE SET name = excluded.name, scope = excluded.scope",
-            params![date, name, scope],
-        )?;
-    }
-    tx.commit()?;
-    Ok(days.len())
+pub fn holiday_places() -> Vec<HolidayPlace> {
+    PLACES.iter().map(|(id, name)| HolidayPlace { id, name }).collect()
 }
 
-/// Añade los festivos nacionales del año que falten. Devuelve cuántos ha añadido.
-pub fn add_national_holidays(conn: &Connection, year: i32) -> AppResult<usize> {
+/// Sitio con el que se propusieron los festivos la última vez (Sevilla capital si nunca).
+pub fn holiday_place(conn: &Connection) -> AppResult<&'static str> {
+    let saved = settings::get(conn, HOLIDAY_PLACE)?;
+    Ok(PLACES.iter().map(|(id, _)| *id).find(|id| saved.as_deref() == Some(*id)).unwrap_or(PLACES[0].0))
+}
+
+/// Festivos habituales en Andalucía, sacados de las reglas de cada año:
+/// - los nacionales fijos, Jueves y Viernes Santo y el 28 de febrero;
+/// - los que caen en domingo, la Junta los pasa al lunes (los de sábado se pierden);
+/// - en Sevilla capital, los dos locales: el miércoles de la Feria (17 días después del Domingo de
+///   Resurrección) y el Corpus Christi (60 días después).
+///
+/// Es una propuesta: cada año la Junta, el Estado y el ayuntamiento publican los de verdad (BOJA en
+/// primavera para la comunidad, BOJA en otoño para los locales, BOE en octubre o noviembre).
+fn usual_holidays(place: &str, year: i32) -> AppResult<Vec<(NaiveDate, String, &'static str)>> {
+    if !PLACES.iter().any(|(id, _)| *id == place) {
+        return Err(AppError::validation("Sitio no válido"));
+    }
     if !(2000..=2100).contains(&year) {
         return Err(AppError::validation("Año no válido"));
     }
-    let mut added = 0;
-    for (d, name) in national_holidays(year) {
-        added += conn.execute(
-            "INSERT OR IGNORE INTO holidays (holiday_date, name, scope) VALUES (?1, ?2, 'nacional')",
-            params![d.format(DATE_FMT).to_string(), name],
-        )?;
+    let day = |m, d| NaiveDate::from_ymd_opt(year, m, d).expect("fecha fija válida");
+    let easter = easter(year);
+    let fixed = [
+        (day(1, 1), "Año Nuevo", "nacional"),
+        (day(1, 6), "Epifanía del Señor (Reyes)", "nacional"),
+        (day(2, 28), "Día de Andalucía", "autonomico"),
+        (easter - Duration::days(3), "Jueves Santo", "nacional"),
+        (easter - Duration::days(2), "Viernes Santo", "nacional"),
+        (day(5, 1), "Fiesta del Trabajo", "nacional"),
+        (day(8, 15), "Asunción de la Virgen", "nacional"),
+        (day(10, 12), "Fiesta Nacional de España", "nacional"),
+        (day(11, 1), "Todos los Santos", "nacional"),
+        (day(12, 6), "Día de la Constitución", "nacional"),
+        (day(12, 8), "Inmaculada Concepción", "nacional"),
+        (day(12, 25), "Navidad", "nacional"),
+    ];
+    let mut days: Vec<(NaiveDate, String, &'static str)> = Vec::new();
+    for (date, name, scope) in fixed {
+        let monday = date + Duration::days(1);
+        if date.weekday() == chrono::Weekday::Sun && !fixed.iter().any(|(d, _, _)| *d == monday) {
+            days.push((monday, format!("{name} (pasa al lunes)"), scope));
+        } else {
+            days.push((date, name.to_string(), scope));
+        }
     }
-    Ok(added)
+    if place == "sevilla" {
+        days.push((easter + Duration::days(17), "Miércoles de Feria".into(), "local"));
+        days.push((easter + Duration::days(60), "Corpus Christi".into(), "local"));
+    }
+    days.sort_by_key(|(d, _, _)| *d);
+    Ok(days)
+}
+
+/// Propone los festivos de un año para revisarlos. No guarda nada.
+pub fn propose_holidays(conn: &Connection, place: &str, year: i32) -> AppResult<HolidayProposal> {
+    let usual = usual_holidays(place, year)?;
+    let saved = list_holidays(conn, year)?;
+    let is_saved = |date: &str| saved.iter().any(|h| h.holiday_date == date);
+    let days: Vec<ProposedHoliday> = usual
+        .into_iter()
+        .map(|(d, name, scope)| {
+            let holiday_date = d.format(DATE_FMT).to_string();
+            ProposedHoliday { saved: is_saved(&holiday_date), holiday_date, name, scope: scope.into() }
+        })
+        .collect();
+    let others = saved
+        .into_iter()
+        .filter(|h| h.scope != "empresa" && !days.iter().any(|p| p.holiday_date == h.holiday_date))
+        .collect();
+    let place = PLACES.iter().map(|(id, _)| *id).find(|id| *id == place).expect("comprobado arriba");
+    Ok(HolidayProposal { place, year, checked: place == "sevilla" && CHECKED_YEARS.contains(&year), days, others })
+}
+
+/// Añade varios festivos de una vez (los que ya estaban se quedan con el nombre y el tipo nuevos)
+/// y recuerda el sitio para la próxima propuesta. Devuelve cuántos ha guardado.
+pub fn add_holidays(conn: &Connection, place: &str, days: Vec<HolidayInput>) -> AppResult<usize> {
+    if !PLACES.iter().any(|(id, _)| *id == place) {
+        return Err(AppError::validation("Sitio no válido"));
+    }
+    let tx = crate::util::Atomic::begin(conn)?;
+    let count = days.len();
+    for day in days {
+        save_holiday(&tx, day)?;
+    }
+    settings::set(&tx, HOLIDAY_PLACE, place)?;
+    tx.commit()?;
+    Ok(count)
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::db::open_in_memory;
     use crate::employees::{self, tests::sample as employee};
@@ -390,18 +400,103 @@ mod tests {
         NaiveDate::parse_from_str(s, DATE_FMT).unwrap()
     }
 
+    /// Pone los festivos habituales de Sevilla capital de un año (para otros tests).
+    pub fn add_usual(conn: &Connection, year: i32) {
+        let days = propose_holidays(conn, "sevilla", year).unwrap().days;
+        let days = days.into_iter().map(|p| HolidayInput { holiday_date: p.holiday_date, name: p.name, scope: p.scope });
+        add_holidays(conn, "sevilla", days.collect()).unwrap();
+    }
+
     #[test]
-    fn easter_and_national_holidays() {
+    fn easter_dates() {
         assert_eq!(easter(2026), d("2026-04-05"));
         assert_eq!(easter(2027), d("2027-03-28"));
         assert_eq!(easter(2024), d("2024-03-31"));
+    }
+
+    /// Lo publicado para Sevilla capital: Decreto 101/2025 (BOJA 93, 19/05/2025) y Decreto 84/2026
+    /// (BOJA 84, 05/05/2026) para Andalucía; fiestas locales en BOJA 197/2025 y BOJA 210/2026;
+    /// BOE-A-2025-21667 y BOE-A-2026-21254. Al comprobar un año nuevo, añádelo aquí y a
+    /// `CHECKED_YEARS`.
+    const PUBLISHED_SEVILLA: &[(&str, &str)] = &[
+        ("2026-01-01", "nacional"),
+        ("2026-01-06", "nacional"),
+        ("2026-02-28", "autonomico"),
+        ("2026-04-02", "nacional"),
+        ("2026-04-03", "nacional"),
+        ("2026-04-22", "local"),
+        ("2026-05-01", "nacional"),
+        ("2026-06-04", "local"),
+        ("2026-08-15", "nacional"),
+        ("2026-10-12", "nacional"),
+        ("2026-11-02", "nacional"),
+        ("2026-12-07", "nacional"),
+        ("2026-12-08", "nacional"),
+        ("2026-12-25", "nacional"),
+        ("2027-01-01", "nacional"),
+        ("2027-01-06", "nacional"),
+        ("2027-03-01", "autonomico"),
+        ("2027-03-25", "nacional"),
+        ("2027-03-26", "nacional"),
+        ("2027-04-14", "local"),
+        ("2027-05-01", "nacional"),
+        ("2027-05-27", "local"),
+        ("2027-08-16", "nacional"),
+        ("2027-10-12", "nacional"),
+        ("2027-11-01", "nacional"),
+        ("2027-12-06", "nacional"),
+        ("2027-12-08", "nacional"),
+        ("2027-12-25", "nacional"),
+    ];
+
+    #[test]
+    fn usual_holidays_match_what_was_published() {
         let conn = open_in_memory().unwrap();
-        assert_eq!(add_national_holidays(&conn, 2026).unwrap(), 10);
-        // Repetirlo no duplica nada.
-        assert_eq!(add_national_holidays(&conn, 2026).unwrap(), 0);
-        let list = list_holidays(&conn, 2026).unwrap();
-        assert!(list.iter().any(|h| h.holiday_date == "2026-04-03" && h.name == "Viernes Santo"));
-        assert!(add_national_holidays(&conn, 1900).is_err());
+        for &year in CHECKED_YEARS {
+            let proposal = propose_holidays(&conn, "sevilla", year).unwrap();
+            assert!(proposal.checked);
+            let got: Vec<(&str, &str)> =
+                proposal.days.iter().map(|p| (p.holiday_date.as_str(), p.scope.as_str())).collect();
+            let want: Vec<(&str, &str)> =
+                PUBLISHED_SEVILLA.iter().copied().filter(|(d, _)| d.starts_with(&year.to_string())).collect();
+            assert_eq!(got, want, "{year}");
+        }
+        // Otro pueblo de Andalucía: lo mismo sin los dos locales. Otro año: sin comprobar.
+        let other = propose_holidays(&conn, "andalucia", 2026).unwrap();
+        assert_eq!(other.days.len(), 12);
+        assert!(!other.checked && !propose_holidays(&conn, "sevilla", 2030).unwrap().checked);
+        assert!(propose_holidays(&conn, "marte", 2026).is_err());
+        assert!(propose_holidays(&conn, "sevilla", 1900).is_err());
+    }
+
+    #[test]
+    fn proposing_and_adding_holidays() {
+        let conn = open_in_memory().unwrap();
+        assert_eq!(holiday_place(&conn).unwrap(), "sevilla");
+        let input =
+            |date: &str, scope: &str| HolidayInput { holiday_date: date.into(), name: "Uno".into(), scope: scope.into() };
+        // Un 1 de noviembre en domingo apuntado a mano, un festivo de empresa y Año Nuevo.
+        save_holiday(&conn, input("2026-11-01", "nacional")).unwrap();
+        save_holiday(&conn, input("2026-09-08", "empresa")).unwrap();
+        save_holiday(&conn, input("2026-01-01", "nacional")).unwrap();
+
+        let p = propose_holidays(&conn, "andalucia", 2026).unwrap();
+        assert!(p.days.iter().any(|d| d.holiday_date == "2026-11-02" && d.name == "Todos los Santos (pasa al lunes)"));
+        let saved: Vec<&str> = p.days.iter().filter(|d| d.saved).map(|d| d.holiday_date.as_str()).collect();
+        assert_eq!(saved, ["2026-01-01"]);
+        // El del domingo sale para poder quitarlo; el de empresa no.
+        let others: Vec<&str> = p.others.iter().map(|h| h.holiday_date.as_str()).collect();
+        assert_eq!(others, ["2026-11-01"]);
+
+        let days = p.days.into_iter().map(|d| HolidayInput { holiday_date: d.holiday_date, name: d.name, scope: d.scope });
+        assert_eq!(add_holidays(&conn, "andalucia", days.collect()).unwrap(), 12);
+        assert_eq!(list_holidays(&conn, 2026).unwrap().len(), 14);
+        assert_eq!(holiday_place(&conn).unwrap(), "andalucia");
+        // Repetirlo no duplica nada; Sevilla añade sus dos locales.
+        add_usual(&conn, 2026);
+        assert_eq!(list_holidays(&conn, 2026).unwrap().len(), 16);
+        assert!(add_holidays(&conn, "marte", vec![]).is_err());
+        assert!(add_holidays(&conn, "sevilla", vec![input("2026-13-01", "local")]).is_err());
     }
 
     #[test]
@@ -416,7 +511,7 @@ mod tests {
         assert_eq!(luis.work_days, "123456");
         let local = |date: &str| HolidayInput { holiday_date: date.into(), name: "San Isidro".into(), scope: "local".into() };
         save_holiday(&conn, local("2026-05-15")).unwrap();
-        add_national_holidays(&conn, 2026).unwrap();
+        add_usual(&conn, 2026);
 
         // Del lunes 11 al domingo 17 de mayo de 2026, con San Isidro el viernes 15.
         let a = count_days(&conn, ana, "2026-05-11", "2026-05-17").unwrap();
@@ -456,29 +551,9 @@ mod tests {
     }
 
     #[test]
-    fn sevilla_official_calendar_moves_sunday_holidays() {
-        let conn = open_in_memory().unwrap();
-        add_national_holidays(&conn, 2026).unwrap();
-        save_holiday(&conn, HolidayInput { holiday_date: "2026-09-08".into(), name: "De empresa".into(), scope: "empresa".into() })
-            .unwrap();
-        assert_eq!(apply_official_calendar(&conn, "sevilla", 2026).unwrap(), 14);
-        let list = list_holidays(&conn, 2026).unwrap();
-        let has = |d: &str| list.iter().any(|h| h.holiday_date == d);
-        // El 1 de noviembre (domingo) pasa al lunes 2; se queda el festivo de empresa.
-        assert!(!has("2026-11-01") && has("2026-11-02") && has("2026-04-22") && has("2026-09-08"));
-        assert_eq!(list.len(), 15);
-        // Repetirlo no duplica nada.
-        assert_eq!(apply_official_calendar(&conn, "sevilla", 2026).unwrap(), 14);
-        assert_eq!(list_holidays(&conn, 2026).unwrap().len(), 15);
-        assert!(apply_official_calendar(&conn, "sevilla", 2030).is_err());
-        assert!(apply_official_calendar(&conn, "marte", 2026).is_err());
-        assert_eq!(official_calendars()[0].years, vec![2026, 2027]);
-    }
-
-    #[test]
     fn suggested_end_of_a_leave() {
         let conn = open_in_memory().unwrap();
-        add_national_holidays(&conn, 2026).unwrap();
+        add_usual(&conn, 2026);
         let ana = employees::create(&conn, employee("Ana")).unwrap().id;
         // Boda el sábado 3 de octubre: 15 días naturales.
         assert_eq!(end_after(&conn, ana, "2026-10-03", 15, false).unwrap(), "2026-10-17");

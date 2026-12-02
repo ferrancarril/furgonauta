@@ -346,7 +346,7 @@ mod tests {
     #[test]
     fn vacations_in_working_days_skip_weekends_and_holidays() {
         let conn = open_in_memory().unwrap();
-        calendar::add_national_holidays(&conn, 2026).unwrap();
+        calendar::tests::add_usual(&conn, 2026);
         let e = employees::create(&conn, employee("Ana")).unwrap().id;
         // Del 29/12/2025 (lunes) al 09/01/2026 (viernes): Año Nuevo y Reyes son festivos.
         let a = create(&conn, input(e, "vacaciones", "2025-12-29", "2026-01-09")).unwrap();

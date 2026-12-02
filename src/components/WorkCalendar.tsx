@@ -4,9 +4,11 @@ import {
   Alert,
   Badge,
   Button,
+  Checkbox,
   Divider,
   Group,
   Loader,
+  Modal,
   SegmentedControl,
   Select,
   Stack,
@@ -18,10 +20,19 @@ import {
 } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
 import { notifications } from "@mantine/notifications";
-import { IconChevronLeft, IconChevronRight, IconFlag, IconPlus, IconTrash } from "@tabler/icons-react";
+import {
+  IconAlertTriangle,
+  IconCheck,
+  IconChevronLeft,
+  IconChevronRight,
+  IconCircleCheck,
+  IconFlag,
+  IconPlus,
+  IconTrash,
+} from "@tabler/icons-react";
 import dayjs from "dayjs";
 
-import { api, errorMessage, type Holiday, type OfficialCalendar, type WorkSettings } from "../api";
+import { api, errorMessage, type Holiday, type HolidayPlace, type HolidayProposal, type WorkSettings } from "../api";
 import { capitalize } from "../lib/format";
 import { deleteWithUndo } from "../lib/undo";
 
@@ -46,8 +57,7 @@ export default function WorkCalendar({ initialYear, onChanged }: { initialYear: 
   const [name, setName] = useState("");
   const [scope, setScope] = useState<Scope>("local");
   const [error, setError] = useState<string | null>(null);
-  const [official, setOfficial] = useState<OfficialCalendar[]>([]);
-  const officialFor = official.filter((c) => c.years.includes(year));
+  const [proposing, setProposing] = useState(false);
 
   const load = useCallback(() => {
     api
@@ -57,10 +67,6 @@ export default function WorkCalendar({ initialYear, onChanged }: { initialYear: 
   }, [year]);
 
   useEffect(load, [load]);
-
-  useEffect(() => {
-    api.officialCalendars().then(setOfficial).catch(() => setOfficial([]));
-  }, []);
 
   useEffect(() => {
     api
@@ -77,31 +83,6 @@ export default function WorkCalendar({ initialYear, onChanged }: { initialYear: 
       await api.setVacationCounting(counting);
       notifications.show({ color: "teal", message: `Las vacaciones se cuentan ahora en días ${counting}` });
       setSaved(counting);
-      onChanged();
-    } catch (e) {
-      notifications.show({ color: "red", message: errorMessage(e) });
-    }
-  }
-
-  async function addOfficial(id: string, name: string) {
-    try {
-      const n = await api.applyOfficialCalendar(id, year);
-      notifications.show({ color: "teal", message: `Puestos los ${n} festivos oficiales de ${name} en ${year}` });
-      load();
-      onChanged();
-    } catch (e) {
-      notifications.show({ color: "red", message: errorMessage(e) });
-    }
-  }
-
-  async function addNational() {
-    try {
-      const n = await api.addNationalHolidays(year);
-      notifications.show({
-        color: "teal",
-        message: n > 0 ? `Añadidos ${n} festivos nacionales de ${year}` : `Ya estaban todos los festivos nacionales de ${year}`,
-      });
-      load();
       onChanged();
     } catch (e) {
       notifications.show({ color: "red", message: errorMessage(e) });
@@ -179,32 +160,14 @@ export default function WorkCalendar({ initialYear, onChanged }: { initialYear: 
             </ActionIcon>
           </Group>
         </Group>
-        {officialFor.length > 0 ? (
-          <>
-            <Text size="sm" c="dimmed" mb="sm">
-              Los festivos oficiales de {year} (nacionales, de la comunidad y los 2 locales, como salen en el BOJA) se
-              añaden de una vez. Después puedes añadir festivos de empresa.
-            </Text>
-            <Group gap="xs" mb="sm">
-              {officialFor.map((c) => (
-                <Button key={c.id} variant="light" leftSection={<IconFlag size={16} />} onClick={() => addOfficial(c.id, c.name)}>
-                  Festivos oficiales de {c.name} {year}
-                </Button>
-              ))}
-            </Group>
-          </>
-        ) : (
-          <>
-            <Text size="sm" c="dimmed" mb="sm">
-              Todavía no hay calendario oficial de {year} en la app. Añade los nacionales con el botón y después los de tu
-              comunidad y los 2 locales de tu municipio (salen en el BOJA en otoño). Si tu comunidad pasa un festivo del
-              domingo al lunes, cambia la fecha.
-            </Text>
-            <Button variant="light" leftSection={<IconFlag size={16} />} onClick={addNational} mb="sm">
-              Añadir festivos nacionales de {year}
-            </Button>
-          </>
-        )}
+        <Text size="sm" c="dimmed" mb="sm">
+          La app te propone los festivos que suelen tocar en {year} (nacionales, de Andalucía y los locales de Sevilla)
+          para que los revises con el calendario oficial antes de guardarlos. Después puedes añadir los de empresa o
+          los que falten.
+        </Text>
+        <Button variant="light" leftSection={<IconFlag size={16} />} onClick={() => setProposing(true)} mb="sm">
+          Proponer los festivos de {year}
+        </Button>
 
         <Group align="flex-end" gap="xs" mb="sm" wrap="nowrap">
           <DateInput label="Día" valueFormat="DD/MM/YYYY" value={date} onChange={setDate} w={140} />
@@ -264,6 +227,207 @@ export default function WorkCalendar({ initialYear, onChanged }: { initialYear: 
           </Table>
         )}
       </div>
+
+      <HolidayProposalModal
+        year={year}
+        opened={proposing}
+        onClose={() => setProposing(false)}
+        onSaved={() => {
+          load();
+          onChanged();
+        }}
+      />
     </Stack>
+  );
+}
+
+function toggled<T>(set: Set<T>, value: T, on: boolean): Set<T> {
+  const next = new Set(set);
+  if (on) next.add(value);
+  else next.delete(value);
+  return next;
+}
+
+/** Revisar los festivos que suelen tocar un año antes de añadirlos. */
+function HolidayProposalModal({
+  year,
+  opened,
+  onClose,
+  onSaved,
+}: {
+  year: number;
+  opened: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [places, setPlaces] = useState<HolidayPlace[]>([]);
+  const [place, setPlace] = useState<string | null>(null);
+  const [proposal, setProposal] = useState<HolidayProposal | null>(null);
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [removed, setRemoved] = useState<Set<number>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!opened) return;
+    setProposal(null);
+    setError(null);
+    Promise.all([api.holidayPlaces(), api.workSettings()])
+      .then(([p, s]) => {
+        setPlaces(p);
+        setPlace(s.holidayPlace);
+      })
+      .catch((e) => setError(errorMessage(e)));
+  }, [opened]);
+
+  useEffect(() => {
+    if (!opened || !place) return;
+    api
+      .proposeHolidays(place, year)
+      .then((p) => {
+        setProposal(p);
+        setChosen(new Set(p.days.filter((d) => !d.saved).map((d) => d.holidayDate)));
+        setRemoved(new Set());
+      })
+      .catch((e) => setError(errorMessage(e)));
+  }, [opened, place, year]);
+
+  async function save() {
+    if (!proposal || !place) return;
+    setSaving(true);
+    try {
+      const days = proposal.days
+        .filter((d) => chosen.has(d.holidayDate))
+        .map((d) => ({ holidayDate: d.holidayDate, name: d.name, scope: d.scope }));
+      const added = await api.addHolidays(place, days);
+      for (const id of removed) await api.deleteHoliday(id);
+      const parts: string[] = [];
+      if (added > 0) parts.push(`${added} ${added === 1 ? "festivo añadido" : "festivos añadidos"}`);
+      if (removed.size > 0) parts.push(`${removed.size} ${removed.size === 1 ? "quitado" : "quitados"} (en la papelera)`);
+      notifications.show({ color: "teal", message: parts.length ? capitalize(parts.join(" y ")) : "Sin cambios" });
+      onSaved();
+      onClose();
+    } catch (e) {
+      notifications.show({ color: "red", message: errorMessage(e) });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const missing = proposal ? proposal.days.filter((d) => !d.saved).length : 0;
+  const changes = chosen.size + removed.size;
+
+  return (
+    <Modal opened={opened} onClose={onClose} title={`Festivos de ${year}`} size="lg">
+      <Stack>
+        <Select
+          label="¿Dónde está la empresa?"
+          data={places.map((p) => ({ value: p.id, label: p.name }))}
+          value={place}
+          onChange={(v) => v && setPlace(v)}
+          allowDeselect={false}
+        />
+        {error && <Alert color="red">{error}</Alert>}
+        {proposal === null ? (
+          !error && <Loader size="sm" />
+        ) : (
+          <>
+            {proposal.checked ? (
+              <Alert color="teal" icon={<IconCircleCheck size={18} />}>
+                Coinciden con los publicados para {year} en el BOJA y el BOE. Aun así, échales un vistazo antes de
+                guardar.
+              </Alert>
+            ) : (
+              <Alert color="yellow" icon={<IconAlertTriangle size={18} />} title="Compruébalos antes de guardar">
+                Son los festivos que suelen tocar cada año, no los oficiales de {year}. Míralos en el calendario laboral
+                que publican la Junta de Andalucía en el BOJA (los de la comunidad en primavera y los locales en otoño),
+                el BOE o tu ayuntamiento. Quita la marca de los que no toquen; los que falten puedes añadirlos después a
+                mano.
+              </Alert>
+            )}
+            {proposal.place === "andalucia" && (
+              <Text size="sm">
+                Faltan los <b>2 festivos locales</b> de tu pueblo: añádelos a mano cuando los sepas.
+              </Text>
+            )}
+
+            <Table verticalSpacing={4}>
+              <Table.Tbody>
+                {proposal.days.map((d) => (
+                  <Table.Tr key={d.holidayDate}>
+                    <Table.Td w={40}>
+                      {d.saved ? (
+                        <Tooltip label="Ya está en tu lista">
+                          <IconCheck size={18} color="var(--mantine-color-teal-6)" aria-label="Ya está en tu lista" />
+                        </Tooltip>
+                      ) : (
+                        <Checkbox
+                          aria-label={`Añadir ${d.name}`}
+                          checked={chosen.has(d.holidayDate)}
+                          onChange={(e) => {
+                            const on = e.currentTarget.checked;
+                            setChosen((s) => toggled(s, d.holidayDate, on));
+                          }}
+                        />
+                      )}
+                    </Table.Td>
+                    <Table.Td w={130}>
+                      <Text size="sm">{capitalize(dayjs(d.holidayDate).format("ddd D MMM"))}</Text>
+                    </Table.Td>
+                    <Table.Td>
+                      <Text size="sm" c={d.saved ? "dimmed" : undefined}>
+                        {d.name}
+                      </Text>
+                    </Table.Td>
+                    <Table.Td w={110}>
+                      <Badge size="sm" variant="light" color={SCOPE_COLOR[d.scope]}>
+                        {SCOPE_LABEL[d.scope]}
+                      </Badge>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+            {missing === 0 && (
+              <Text size="sm" c="dimmed">
+                Ya tienes todos los de la propuesta.
+              </Text>
+            )}
+
+            {proposal.others.length > 0 && (
+              <div>
+                <Text size="sm" fw={600}>
+                  En tu lista, pero no en la propuesta
+                </Text>
+                <Text size="sm" c="dimmed" mb={6}>
+                  Puede que estén bien (por ejemplo, un local de tu pueblo). Marca los que sobren para quitarlos.
+                </Text>
+                <Stack gap={6}>
+                  {proposal.others.map((h) => (
+                    <Checkbox
+                      key={h.id}
+                      label={`Quitar ${capitalize(dayjs(h.holidayDate).format("ddd D MMM"))}: ${h.name}`}
+                      checked={removed.has(h.id)}
+                      onChange={(e) => {
+                        const on = e.currentTarget.checked;
+                        setRemoved((s) => toggled(s, h.id, on));
+                      }}
+                    />
+                  ))}
+                </Stack>
+              </div>
+            )}
+          </>
+        )}
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button onClick={save} loading={saving} disabled={!proposal || changes === 0}>
+            {chosen.size > 0 ? `Añadir ${chosen.size} ${chosen.size === 1 ? "festivo" : "festivos"}` : "Guardar cambios"}
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
   );
 }

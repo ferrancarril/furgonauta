@@ -271,17 +271,19 @@ pub fn seed_if_empty(conn: &Connection) -> AppResult<()> {
         )?;
     }
 
-    // --- Calendario laboral: festivos nacionales de este año y el siguiente, y uno local --------
+    // --- Calendario laboral: festivos habituales de Sevilla este año y el siguiente, y uno de empresa
     for year in [now.year(), now.year() + 1] {
-        crate::calendar::add_national_holidays(tx, year)?;
-        crate::calendar::save_holiday(
-            tx,
-            crate::calendar::HolidayInput {
-                holiday_date: format!("{year}-09-08"),
-                name: "Fiesta local (ejemplo)".into(),
-                scope: "local".into(),
-            },
-        )?;
+        let usual = crate::calendar::propose_holidays(tx, "sevilla", year)?.days;
+        let mut days: Vec<_> = usual
+            .into_iter()
+            .map(|p| crate::calendar::HolidayInput { holiday_date: p.holiday_date, name: p.name, scope: p.scope })
+            .collect();
+        days.push(crate::calendar::HolidayInput {
+            holiday_date: format!("{year}-12-24"),
+            name: "Nochebuena (la da la empresa)".into(),
+            scope: "empresa".into(),
+        });
+        crate::calendar::add_holidays(tx, "sevilla", days)?;
     }
 
     // --- Un trabajo especial: dos equipos juntos en una mudanza grande ------------------------

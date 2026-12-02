@@ -53,6 +53,21 @@ const KIND_LETTER: Record<AbsenceKind, string> = {
   otro: "O",
 };
 
+/** Día de una ausencia que no gasta vacaciones: claro y con borde de rayas. */
+function freeDayStyle(color: string): React.CSSProperties {
+  return {
+    borderRadius: 4,
+    background: `var(--mantine-color-${color}-0)`,
+    border: `1.5px dashed var(--mantine-color-${color}-5)`,
+    color: `var(--mantine-color-${color}-7)`,
+    fontWeight: 700,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    boxSizing: "border-box",
+  };
+}
+
 interface FormValues {
   employeeId: string | null;
   kind: AbsenceKind;
@@ -289,6 +304,27 @@ export default function AbsencesPage() {
   const holidayOn = new Map(holidays.map((h) => [h.holidayDate, h.name]));
   // Día ISO de la semana (1 = lunes … 7 = domingo), como en la ficha del trabajador.
   const isoDay = (d: dayjs.Dayjs) => String(d.day() === 0 ? 7 : d.day());
+  // Ausencias que se cuentan en días laborables: las vacaciones de quien las cuenta así y los
+  // asuntos propios. En sus días libres y festivos no gastan nada, y se pintan distinto.
+  const unitOf = new Map(summary.map((s) => [s.employeeId, s.unit]));
+  const countsWorkingDays = (a: Absence) =>
+    a.kind === "asuntos_propios" || (a.kind === "vacaciones" && unitOf.get(a.employeeId) === "laborables");
+  const whyFree = (e: EmployeeListItem, d: dayjs.Dayjs) => {
+    const holiday = holidayOn.get(d.format("YYYY-MM-DD"));
+    if (holiday) return `es festivo (${holiday})`;
+    return e.workDays.includes(isoDay(d)) ? null : "no trabaja ese día";
+  };
+  const anyFree = (absences ?? []).some((a) => {
+    const e = employees.find((x) => x.id === a.employeeId);
+    return (
+      e &&
+      countsWorkingDays(a) &&
+      days.some((d) => {
+        const iso = d.format("YYYY-MM-DD");
+        return iso >= a.startDate && iso <= a.endDate && whyFree(e, d) !== null;
+      })
+    );
+  });
 
   return (
     <Stack gap="lg">
@@ -319,6 +355,12 @@ export default function AbsencesPage() {
             <Text size="sm">{ABSENCE_LABEL[k]}</Text>
           </Group>
         ))}
+        {anyFree && (
+          <Group gap={6}>
+            <div style={{ ...freeDayStyle(ABSENCE_COLOR.vacaciones), width: 22, height: 18, fontSize: 11 }}>V</div>
+            <Text size="sm">No gasta días: festivo o día libre</Text>
+          </Group>
+        )}
       </Group>
 
       <Card withBorder padding={0}>
@@ -389,6 +431,8 @@ export default function AbsencesPage() {
                       const a = absenceOn(e.id, iso);
                       // Sombreado: los días que esa persona no trabaja (según su ficha) y los festivos.
                       const off = !e.workDays.includes(isoDay(d)) || holidayOn.has(iso);
+                      const free = a && countsWorkingDays(a) ? whyFree(e, d) : null;
+                      const color = a ? ABSENCE_COLOR[a.kind] : "gray";
                       return (
                         <Table.Td
                           key={iso}
@@ -399,19 +443,31 @@ export default function AbsencesPage() {
                           }
                         >
                           {a ? (
-                            <Tooltip label={`${ABSENCE_LABEL[a.kind]}${a.reason ? ` (${a.reason})` : ""}: ${fmtDate(a.startDate)} – ${fmtDate(a.endDate)}`}>
+                            <Tooltip
+                              multiline
+                              maw={320}
+                              label={
+                                `${ABSENCE_LABEL[a.kind]}${a.reason ? ` (${a.reason})` : ""}: ${fmtDate(a.startDate)} – ${fmtDate(a.endDate)}` +
+                                (free ? `. Este día no gasta: ${free}.` : "")
+                              }
+                            >
                               <div
-                                style={{
-                                  height: 24,
-                                  borderRadius: 4,
-                                  background: `var(--mantine-color-${ABSENCE_COLOR[a.kind]}-6)`,
-                                  color: "white",
-                                  fontSize: 11,
-                                  fontWeight: 700,
-                                  display: "flex",
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                }}
+                                data-free={free ? "1" : undefined}
+                                style={
+                                  free
+                                    ? { ...freeDayStyle(color), height: 24, fontSize: 11 }
+                                    : {
+                                        height: 24,
+                                        borderRadius: 4,
+                                        background: `var(--mantine-color-${color}-6)`,
+                                        color: "white",
+                                        fontSize: 11,
+                                        fontWeight: 700,
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                      }
+                                }
                               >
                                 {KIND_LETTER[a.kind]}
                               </div>

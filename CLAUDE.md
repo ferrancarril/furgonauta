@@ -100,10 +100,13 @@ installer (uploaded as an artifact). Pushing a tag `vX.Y.Z` also creates a GitHu
   `employees.vacation_counting` overrides (`calendar::vacation_counting_for`). Holiday balances go through
   `absences::vacation_days_in_range`; sick leave (`baja`) is always counted in calendar days
   (`days_in_range`), the way the Seguridad Social counts it.
-- **Official holiday calendars** (`calendar::SEVILLA`) are copied by hand from BOJA/BOE. Each autumn the
-  next year's regional decree and local-holidays resolution are published, and the year has to be added
-  there (sources in the comment). Legal leave reasons and their days live in `src/lib/leave.ts`
-  (Estatuto de los Trabajadores, art. 37).
+- **Holiday proposals** (`calendar::usual_holidays`) are computed from rules for any year: fixed national
+  days, Jueves/Viernes Santo, 28 Feb, Sunday holidays moved to Monday (Andalucía), and for Sevilla
+  capital the Miércoles de Feria (Easter + 17) and Corpus (Easter + 60). The user reviews them in a
+  dialog and is told to check BOJA/BOE before saving. `CHECKED_YEARS` lists years compared against the
+  published calendar; the test `usual_holidays_match_what_was_published` holds those dates. When a new
+  year is published (autumn), add it to both. Legal leave reasons and their days live in
+  `src/lib/leave.ts` (Estatuto de los Trabajadores, art. 37).
 - **Files** (ticket and expense photos, archived documents) live under `adjuntos/{tickets,gastos,documentos}`
   in the data folder, referenced by file name in the DB. Backup zips use `/` paths so they restore on
   any OS.

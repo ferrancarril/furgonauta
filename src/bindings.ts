@@ -329,7 +329,11 @@ export type Holiday = { id: number, holidayDate: string, name: string, scope: "n
 
 export type HolidayInput = { holidayDate: string, name: string, scope: "nacional" | "autonomico" | "local" | "empresa", };
 
-export type WorkSettings = { vacationCounting: "naturales" | "laborables", };
+export type WorkSettings = { vacationCounting: "naturales" | "laborables", 
+/**
+ * Sitio con el que se propusieron los festivos la última vez.
+ */
+holidayPlace: string, };
 
 export type DayCount = { 
 /**
@@ -349,4 +353,21 @@ vacation: number,
  */
 holidays: Array<Holiday>, };
 
-export type OfficialCalendar = { id: string, name: string, years: Array<number>, };
+export type HolidayPlace = { id: string, name: string, };
+
+export type HolidayProposal = { place: string, year: number, 
+/**
+ * Comparada con lo publicado ese año: coincide.
+ */
+checked: boolean, days: Array<ProposedHoliday>, 
+/**
+ * Festivos nacionales, autonómicos o locales que ya están en la lista de ese año pero no en
+ * la propuesta (p. ej. uno en domingo que se pasó al lunes). Los de empresa no salen.
+ */
+others: Array<Holiday>, };
+
+export type ProposedHoliday = { holidayDate: string, name: string, scope: "nacional" | "autonomico" | "local" | "empresa", 
+/**
+ * Ya está en la lista de festivos.
+ */
+saved: boolean, };

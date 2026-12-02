@@ -25,7 +25,7 @@ mod tests {
     use crate::odometer::{DailyRow, Reading, ReadingEntry};
     use crate::teams::{Team, TeamInput};
     use crate::special_jobs::{JobPerson, JobVehicle, JobVehicleInput, SpecialJob, SpecialJobInput};
-    use crate::calendar::{DayCount, Holiday, HolidayInput, OfficialCalendar, WorkSettings};
+    use crate::calendar::{DayCount, Holiday, HolidayInput, HolidayPlace, HolidayProposal, ProposedHoliday, WorkSettings};
     use crate::trash::TrashItem;
     use crate::vehicles::{Vehicle, VehicleInput, VehicleListItem};
 
@@ -46,7 +46,7 @@ mod tests {
             GestoriaPackage, ImportPreview, PreviewRow, ImportResult,
             Document, DocumentInput,
             JobVehicleInput, SpecialJobInput, JobVehicle, JobPerson, SpecialJob,
-            Holiday, HolidayInput, WorkSettings, DayCount, OfficialCalendar,
+            Holiday, HolidayInput, WorkSettings, DayCount, HolidayPlace, HolidayProposal, ProposedHoliday,
         ];
         // Los enteros de Rust (i64) caben de sobra en un number de JavaScript para estos datos.
         let body = decls
