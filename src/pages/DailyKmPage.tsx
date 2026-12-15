@@ -96,12 +96,12 @@ export default function DailyKmPage() {
   return (
     <Stack gap="lg">
       <Group justify="space-between" align="flex-end">
-        <div>
+        <div data-tour="km-cabecera">
           <Title order={2}>Kilometraje diario</Title>
           <Text c="dimmed">Apunta lo que marca el cuentakilómetros de cada vehículo.</Text>
         </div>
-        <Group gap="xs">
-          <ActionIcon variant="default" size="lg" onClick={() => shift(-1)} aria-label="Día anterior">
+        <Group gap="xs" data-tour="km-dia">
+          <ActionIcon variant="default" size="lg" onClick={() => shift(-1)} aria-label="Día anterior" data-tour="km-dia-anterior">
             <IconChevronLeft size={18} />
           </ActionIcon>
           <DateInput
@@ -121,7 +121,7 @@ export default function DailyKmPage() {
             <IconChevronRight size={18} />
           </ActionIcon>
           {!isToday && (
-            <Button variant="subtle" onClick={() => changeDate(todayIso())}>
+            <Button variant="subtle" onClick={() => changeDate(todayIso())} data-tour="km-hoy">
               Hoy
             </Button>
           )}
@@ -134,7 +134,7 @@ export default function DailyKmPage() {
         </Alert>
       )}
 
-      <Card withBorder padding={0}>
+      <Card withBorder padding={0} data-tour="km-tabla">
         {rows === null ? (
           <Group p="xl" justify="center">
             <Loader />
@@ -246,7 +246,7 @@ export default function DailyKmPage() {
         )}
       </Card>
 
-      <Group justify="space-between">
+      <Group justify="space-between" data-tour="km-guardar">
         <Text size="sm" c="dimmed">
           Pulsa Intro para pasar al siguiente vehículo. Deja un campo vacío para borrar la lectura de ese día.
         </Text>

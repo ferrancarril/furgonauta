@@ -127,17 +127,18 @@ export default function VehiclesPage({
   return (
     <Stack gap="lg">
       <Group justify="space-between" align="flex-end">
-        <div>
+        <div data-tour="vehiculos-cabecera">
           <Title order={2}>Vehículos</Title>
           <Text c="dimmed">Flota, contratos, seguros y revisiones.</Text>
         </div>
         <Group>
           <Switch
+            wrapperProps={{ "data-tour": "vehiculos-retirados" }}
             label="Mostrar retirados"
             checked={showInactive}
             onChange={(e) => setShowInactive(e.currentTarget.checked)}
           />
-          <Button leftSection={<IconPlus size={18} />} size="md" onClick={() => setEditing("new")}>
+          <Button data-tour="vehiculos-nuevo" leftSection={<IconPlus size={18} />} size="md" onClick={() => setEditing("new")}>
             Añadir vehículo
           </Button>
         </Group>
@@ -145,7 +146,7 @@ export default function VehiclesPage({
 
       {error && <Alert color="red">{error}</Alert>}
 
-      <Card withBorder padding={0}>
+      <Card withBorder padding={0} data-tour="vehiculos-lista">
         {items === null ? (
           <Group p="xl" justify="center">
             <Loader />

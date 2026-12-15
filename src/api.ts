@@ -54,6 +54,7 @@ import type {
   Ticket,
   TicketInput,
   TrashItem,
+  TutorialState,
   VacationSummary,
   Vehicle,
   VehicleInput,
@@ -147,6 +148,10 @@ export const api = {
     invoke<Invoice>("invoice_from_template", { templateId, date }),
   invoicePdf: (id: number) => invoke<InvoicePdf>("invoice_pdf", { id }),
   saveInvoicePdf: (id: number, path: string) => invoke<void>("save_invoice_pdf", { id, path }),
+
+  tutorialState: () => invoke<TutorialState>("tutorial_state"),
+  setTutorialSeen: (version: string) => invoke<void>("set_tutorial_seen", { version }),
+  markTutorialDone: (chapter: string) => invoke<void>("mark_tutorial_done", { chapter }),
 
   listExpenses: (from: string, to: string) => invoke<Expense[]>("list_expenses", { from, to }),
   createExpense: (input: ExpenseInput) => invoke<Expense>("create_expense", { input }),

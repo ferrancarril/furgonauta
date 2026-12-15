@@ -19,6 +19,7 @@ import {
   IconCircleCheck,
   IconCircleX,
   IconGauge,
+  IconRoute,
   IconTruck,
   IconUsers,
 } from "@tabler/icons-react";
@@ -28,11 +29,13 @@ import { api, errorMessage, type Alert, type Dashboard } from "../api";
 import type { NavIntent, Page } from "../App";
 import StatTile from "../components/StatTile";
 import { capitalize, fmtDate, fmtEuros, fmtKm } from "../lib/format";
+import { useTutorial } from "../tutorial/Tutorial";
 
 type Navigate = (p: Page, intent?: NavIntent) => void;
 
 /** Primeros pasos cuando la base de datos está vacía. */
 function Welcome({ data, onNavigate }: { data: Dashboard; onNavigate: Navigate }) {
+  const { startAll } = useTutorial();
   const steps = [
     {
       done: data.activeVehicles > 0,
@@ -57,10 +60,12 @@ function Welcome({ data, onNavigate }: { data: Dashboard; onNavigate: Navigate }
       icon: IconGauge,
       action: () => onNavigate("km"),
       label: "Apuntar km",
+      // Para el recorrido guiado: hace lo mismo que «Apuntar km de hoy» cuando ya hay datos.
+      tour: "inicio-apuntar-km",
     },
   ];
   return (
-    <Card withBorder padding="xl" bg="indigo.0">
+    <Card withBorder padding="xl" bg="indigo.0" data-tour="inicio-bienvenida">
       <Title order={3} mb={4}>
         Bienvenido. Para empezar:
       </Title>
@@ -79,12 +84,15 @@ function Welcome({ data, onNavigate }: { data: Dashboard; onNavigate: Navigate }
             <Text size="sm" mb="md">
               {s.text}
             </Text>
-            <Button variant={s.done ? "default" : "filled"} onClick={s.action}>
+            <Button variant={s.done ? "default" : "filled"} onClick={s.action} data-tour={s.tour}>
               {s.done ? "Hecho · añadir más" : s.label}
             </Button>
           </Card>
         ))}
       </SimpleGrid>
+      <Button variant="light" mt="lg" leftSection={<IconRoute size={18} />} onClick={startAll}>
+        Ver el recorrido guiado
+      </Button>
     </Card>
   );
 }
@@ -116,13 +124,13 @@ export default function DashboardPage({ onNavigate }: { onNavigate: Navigate }) 
 
   return (
     <Stack gap="lg">
-      <Group justify="space-between" align="flex-end">
+      <Group justify="space-between" align="flex-end" data-tour="inicio-cabecera">
         <div>
           <Title order={2}>Inicio</Title>
           <Text c="dimmed">{capitalize(dayjs(data.today).format("dddd, D [de] MMMM [de] YYYY"))}</Text>
         </div>
         {!firstRun && (
-          <Button leftSection={<IconGauge size={18} />} size="md" onClick={() => onNavigate("km")}>
+          <Button leftSection={<IconGauge size={18} />} size="md" onClick={() => onNavigate("km")} data-tour="inicio-apuntar-km">
             Apuntar km de hoy
           </Button>
         )}
@@ -131,7 +139,7 @@ export default function DashboardPage({ onNavigate }: { onNavigate: Navigate }) 
       {firstRun && <Welcome data={data} onNavigate={onNavigate} />}
 
       {!firstRun && (
-        <SimpleGrid cols={{ base: 2, lg: 4 }}>
+        <SimpleGrid cols={{ base: 2, lg: 4 }} data-tour="inicio-cifras">
           <StatTile
             size="lg"
             label="Lecturas de km de hoy"
@@ -141,29 +149,39 @@ export default function DashboardPage({ onNavigate }: { onNavigate: Navigate }) 
           <StatTile size="lg" label={`Km en ${month}`} value={fmtKm(data.kmThisMonth)} hint="Suma de toda la flota" />
           <StatTile size="lg" label={`Combustible en ${month}`} value={fmtEuros(data.fuelThisMonthCents)} />
           <StatTile size="lg" label={`Otros gastos en ${month}`} value={fmtEuros(data.expensesThisMonthCents)} />
-          <StatTile
-            size="lg"
-            label="Efectivo pendiente de justificar"
-            value={fmtEuros(data.cashPendingCents)}
-            hint={
-              data.cashPendingPeople > 0
-                ? `En manos de ${data.cashPendingPeople} ${data.cashPendingPeople === 1 ? "trabajador" : "trabajadores"}`
-                : "Nadie tiene dinero pendiente"
-            }
-          />
+          {/* Envoltorios para el recorrido guiado: con display grid la tarjeta ocupa la celda igual que antes. */}
+          <div data-tour="inicio-efectivo" style={{ display: "grid" }}>
+            <StatTile
+              size="lg"
+              label="Efectivo pendiente de justificar"
+              value={fmtEuros(data.cashPendingCents)}
+              hint={
+                data.cashPendingPeople > 0
+                  ? `En manos de ${data.cashPendingPeople} ${data.cashPendingPeople === 1 ? "trabajador" : "trabajadores"}`
+                  : "Nadie tiene dinero pendiente"
+              }
+            />
+          </div>
           <StatTile
             size="lg"
             label="Coste fijo de vehículos"
             value={fmtEuros(data.monthlyFixedCostCents)}
             hint={`${data.activeVehicles} vehículos · cuotas + seguros al mes`}
           />
-          <StatTile
-            size="lg"
-            label="Plantilla hoy"
-            value={`${data.activeEmployees - data.absentToday.length} / ${data.activeEmployees}`}
-            hint={data.absentToday.length > 0 ? `Faltan: ${data.absentToday.join(", ")}` : "Nadie de vacaciones ni de baja"}
-          />
-          <Card withBorder padding="lg" style={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: 8 }}>
+          <div data-tour="inicio-plantilla" style={{ display: "grid" }}>
+            <StatTile
+              size="lg"
+              label="Plantilla hoy"
+              value={`${data.activeEmployees - data.absentToday.length} / ${data.activeEmployees}`}
+              hint={data.absentToday.length > 0 ? `Faltan: ${data.absentToday.join(", ")}` : "Nadie de vacaciones ni de baja"}
+            />
+          </div>
+          <Card
+            withBorder
+            padding="lg"
+            style={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: 8 }}
+            data-tour="inicio-atajos"
+          >
             <Button variant="light" onClick={() => onNavigate("gastos", { action: "new" })}>
               Apuntar un gasto
             </Button>
@@ -175,7 +193,7 @@ export default function DashboardPage({ onNavigate }: { onNavigate: Navigate }) 
       )}
 
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="lg">
-        <Card withBorder padding="lg">
+        <Card withBorder padding="lg" data-tour="inicio-avisos">
           <Title order={4} mb="md">
             Avisos
           </Title>
@@ -225,7 +243,7 @@ export default function DashboardPage({ onNavigate }: { onNavigate: Navigate }) 
           )}
         </Card>
 
-        <Card withBorder padding="lg">
+        <Card withBorder padding="lg" data-tour="inicio-km-vehiculo">
           <Title order={4} mb="md">
             Km por vehículo · {capitalize(month)}
           </Title>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, AppShell, Group, NavLink, ScrollArea, Stack, Text, ThemeIcon, Title, UnstyledButton } from "@mantine/core";
+import { Alert, AppShell, Button, Group, NavLink, ScrollArea, Stack, Text, ThemeIcon, Title, UnstyledButton } from "@mantine/core";
 import {
   IconAlertTriangle,
   IconBeach,
@@ -11,6 +11,8 @@ import {
   IconFlask,
   IconGasStation,
   IconGauge,
+  IconHelp,
+  IconHelpCircle,
   IconLayoutDashboard,
   IconReceipt2,
   IconTruck,
@@ -30,16 +32,18 @@ import DailyKmPage from "./pages/DailyKmPage";
 import DocumentsPage from "./pages/DocumentsPage";
 import EmployeesPage from "./pages/EmployeesPage";
 import ExpensesPage from "./pages/ExpensesPage";
+import HelpPage from "./pages/HelpPage";
 import FuelPage from "./pages/FuelPage";
 import ImportExportPage from "./pages/ImportExportPage";
 import InvoicesPage from "./pages/InvoicesPage";
 import TeamsPage from "./pages/TeamsPage";
 import VehiclesPage from "./pages/VehiclesPage";
+import { chapterForPage, TutorialProvider, useTutorial } from "./tutorial/Tutorial";
 
 export type Page =
   | "inicio" | "km" | "combustible" | "gastos" | "facturas" | "analisis"
   | "vehiculos" | "trabajadores" | "equipos" | "vacaciones" | "documentos"
-  | "importar" | "copias";
+  | "importar" | "copias" | "ayuda";
 
 /** Al navegar se puede pedir que la página abra directamente un formulario o un registro. */
 export type NavIntent = { action?: "new"; vehicleId?: number; employeeId?: number; tab?: "nominas" } | undefined;
@@ -76,6 +80,27 @@ const SECTIONS: { title: string | null; items: NavItem[] }[] = [
     ],
   },
 ];
+
+/** Explica la pantalla en la que se está, si tiene apartado en el recorrido. */
+function ScreenHelpButton({ page }: { page: Page }) {
+  const { startChapter } = useTutorial();
+  const chapter = chapterForPage(page);
+  if (!chapter || chapter.steps.length === 0) return null;
+  return (
+    <Button
+      variant="subtle"
+      size="compact-sm"
+      mx="xs"
+      mb={4}
+      justify="flex-start"
+      leftSection={<IconHelpCircle size={18} />}
+      onClick={() => startChapter(chapter.id)}
+      data-tour="app-como-funciona"
+    >
+      Ayuda de esta pantalla
+    </Button>
+  );
+}
 
 function BackupFooter({ status, onOpen }: { status: BackupStatus | null; onOpen: () => void }) {
   if (!status) return null;
@@ -125,75 +150,92 @@ export default function App() {
   };
 
   return (
-    <AppShell navbar={{ width: 270, breakpoint: 0 }} padding="lg">
-      <AppShell.Navbar p="sm">
-        <AppShell.Section>
-          <Group gap="sm" px="xs" py="md">
-            <ThemeIcon size="lg" radius="md" variant="filled">
-              <IconTruck size={20} />
-            </ThemeIcon>
-            <div>
-              <Title order={5} lh={1.1}>
-                Furgonauta
-              </Title>
-              <Text size="xs" c="dimmed">
-                Gestión de la flota
-              </Text>
-            </div>
-          </Group>
-        </AppShell.Section>
-
-        <AppShell.Section grow component={ScrollArea}>
-          {SECTIONS.map((s) => (
-            <div key={s.title ?? "main"}>
-              {s.title && (
-                <Text size="xs" c="dimmed" fw={600} tt="uppercase" px="sm" mt="lg" mb={4}>
-                  {s.title}
+    <TutorialProvider page={page} go={go} version={info?.version}>
+      <AppShell navbar={{ width: 270, breakpoint: 0 }} padding="lg">
+        <AppShell.Navbar p="sm">
+          <AppShell.Section>
+            <Group gap="sm" px="xs" py="md">
+              <ThemeIcon size="lg" radius="md" variant="filled">
+                <IconTruck size={20} />
+              </ThemeIcon>
+              <div>
+                <Title order={5} lh={1.1}>
+                  Furgonauta
+                </Title>
+                <Text size="xs" c="dimmed">
+                  Gestión de la flota
                 </Text>
-              )}
-              {s.items.map((p) => (
-                <NavLink
-                  key={p.id}
-                  label={p.label}
-                  leftSection={<p.icon size={20} stroke={1.6} />}
-                  active={page === p.id}
-                  onClick={() => go(p.id)}
-                  variant="light"
-                  style={{ borderRadius: "var(--mantine-radius-md)" }}
-                />
-              ))}
-            </div>
-          ))}
-        </AppShell.Section>
+              </div>
+            </Group>
+          </AppShell.Section>
 
-        <AppShell.Section>
-          <Stack gap={0}>
-            <BackupFooter status={backup} onOpen={() => go("copias")} />
-            <UpdateFooter version={info?.version} />
-          </Stack>
-        </AppShell.Section>
-      </AppShell.Navbar>
+          <AppShell.Section grow component={ScrollArea} data-tour="app-menu">
+            {SECTIONS.map((s) => (
+              <div key={s.title ?? "main"}>
+                {s.title && (
+                  <Text size="xs" c="dimmed" fw={600} tt="uppercase" px="sm" mt="lg" mb={4}>
+                    {s.title}
+                  </Text>
+                )}
+                {s.items.map((p) => (
+                  <NavLink
+                    key={p.id}
+                    label={p.label}
+                    leftSection={<p.icon size={20} stroke={1.6} />}
+                    active={page === p.id}
+                    onClick={() => go(p.id)}
+                    variant="light"
+                    style={{ borderRadius: "var(--mantine-radius-md)" }}
+                  />
+                ))}
+              </div>
+            ))}
+          </AppShell.Section>
 
-      <AppShell.Main>
-        {info?.demo && (
-          <Alert color="grape" variant="light" mb="md" icon={<IconFlask size={18} />}>
-            Modo demostración: todos los datos son inventados y se guardan aparte de los reales.
-          </Alert>
-        )}
-        {page === "inicio" && <DashboardPage onNavigate={go} />}
-        {page === "km" && <DailyKmPage />}
-        {page === "combustible" && <FuelPage />}
-        {page === "gastos" && <ExpensesPage intent={intent} />}
-        {page === "facturas" && <InvoicesPage />}
-        {page === "analisis" && <AnalyticsPage />}
-        {page === "vehiculos" && <VehiclesPage intent={intent} onNavigate={go} />}
-        {page === "trabajadores" && <EmployeesPage intent={intent} onNavigate={go} />}
-        {page === "equipos" && <TeamsPage />}
-        {page === "vacaciones" && <AbsencesPage />}
-        {page === "documentos" && <DocumentsPage intent={intent} />}
-        {page === "importar" && <ImportExportPage />}
-        {page === "copias" && <BackupsPage />}
-      </AppShell.Main>
-    </AppShell>
+          <AppShell.Section>
+            <Stack gap={0}>
+              <NavLink
+                label="Ayuda"
+                leftSection={<IconHelp size={20} stroke={1.6} />}
+                active={page === "ayuda"}
+                onClick={() => go("ayuda")}
+                variant="light"
+                style={{ borderRadius: "var(--mantine-radius-md)" }}
+                data-tour="app-ayuda"
+              />
+              <ScreenHelpButton page={page} />
+              <div data-tour="app-copia">
+                <BackupFooter status={backup} onOpen={() => go("copias")} />
+              </div>
+              <div data-tour="app-version">
+                <UpdateFooter version={info?.version} />
+              </div>
+            </Stack>
+          </AppShell.Section>
+        </AppShell.Navbar>
+
+        <AppShell.Main>
+          {info?.demo && (
+            <Alert color="grape" variant="light" mb="md" icon={<IconFlask size={18} />}>
+              Modo demostración: todos los datos son inventados y se guardan aparte de los reales.
+            </Alert>
+          )}
+          {page === "inicio" && <DashboardPage onNavigate={go} />}
+          {page === "km" && <DailyKmPage />}
+          {page === "combustible" && <FuelPage />}
+          {page === "gastos" && <ExpensesPage intent={intent} />}
+          {page === "facturas" && <InvoicesPage />}
+          {page === "analisis" && <AnalyticsPage />}
+          {page === "vehiculos" && <VehiclesPage intent={intent} onNavigate={go} />}
+          {page === "trabajadores" && <EmployeesPage intent={intent} onNavigate={go} />}
+          {page === "equipos" && <TeamsPage />}
+          {page === "vacaciones" && <AbsencesPage />}
+          {page === "documentos" && <DocumentsPage intent={intent} />}
+          {page === "importar" && <ImportExportPage />}
+          {page === "copias" && <BackupsPage />}
+          {page === "ayuda" && <HelpPage />}
+        </AppShell.Main>
+      </AppShell>
+    </TutorialProvider>
   );
 }

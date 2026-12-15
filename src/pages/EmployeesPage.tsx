@@ -98,12 +98,17 @@ function Staff({ intent, onNavigate }: { intent?: NavIntent; onNavigate: (p: Pag
   return (
     <Stack gap="md">
       <Group justify="space-between">
-        <Text size="sm" c="dimmed">
+        <Text size="sm" c="dimmed" data-tour="trabajadores-resumen">
           {items ? `${items.filter((e) => e.active).length} trabajadores activos · coste habitual ${fmtEuros(monthlyTotal)}/mes` : " "}
         </Text>
         <Group>
-          <Switch label="Mostrar archivados" checked={showInactive} onChange={(e) => setShowInactive(e.currentTarget.checked)} />
-          <Button leftSection={<IconPlus size={18} />} onClick={() => setEditing("new")}>
+          <Switch
+            wrapperProps={{ "data-tour": "trabajadores-archivados" }}
+            label="Mostrar archivados"
+            checked={showInactive}
+            onChange={(e) => setShowInactive(e.currentTarget.checked)}
+          />
+          <Button data-tour="trabajadores-nuevo" leftSection={<IconPlus size={18} />} onClick={() => setEditing("new")}>
             Añadir trabajador
           </Button>
         </Group>
@@ -111,7 +116,7 @@ function Staff({ intent, onNavigate }: { intent?: NavIntent; onNavigate: (p: Pag
 
       {error && <Alert color="red">{error}</Alert>}
 
-      <Card withBorder padding={0}>
+      <Card withBorder padding={0} data-tour="trabajadores-lista">
         {items === null ? (
           <Group p="xl" justify="center">
             <Loader />
@@ -270,16 +275,16 @@ export default function EmployeesPage({
 }) {
   return (
     <Stack gap="lg">
-      <div>
+      <div data-tour="trabajadores-cabecera">
         <Title order={2}>Trabajadores</Title>
         <Text c="dimmed">Plantilla, contratos, documentos y coste de las nóminas.</Text>
       </div>
       <Tabs defaultValue={intent?.tab ?? "plantilla"} keepMounted={false}>
-        <Tabs.List>
-          <Tabs.Tab value="plantilla" leftSection={<IconUsers size={16} />}>
+        <Tabs.List data-tour="trabajadores-pestanas">
+          <Tabs.Tab data-tour="trabajadores-tab-plantilla" value="plantilla" leftSection={<IconUsers size={16} />}>
             Plantilla
           </Tabs.Tab>
-          <Tabs.Tab value="nominas" leftSection={<IconFileEuro size={16} />}>
+          <Tabs.Tab data-tour="trabajadores-tab-nominas" value="nominas" leftSection={<IconFileEuro size={16} />}>
             Nóminas
           </Tabs.Tab>
         </Tabs.List>

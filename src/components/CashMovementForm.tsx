@@ -107,7 +107,7 @@ export default function CashMovementForm({
         <TextInput label="Notas" {...form.getInputProps("notes")} />
         {error && <Alert color="red">{error}</Alert>}
         <Group justify="flex-end">
-          <Button variant="default" onClick={onCancel}>
+          <Button variant="default" onClick={onCancel} data-tour="formulario-cancelar">
             Cancelar
           </Button>
           <Button type="submit" loading={saving}>

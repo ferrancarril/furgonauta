@@ -361,14 +361,14 @@ export default function InvoicesPage() {
 
   return (
     <Stack gap="lg">
-      <Group justify="space-between" align="flex-end">
+      <Group justify="space-between" align="flex-end" data-tour="facturas-cabecera">
         <div>
           <Title order={2}>Facturas</Title>
           <Text c="dimmed">Facturas a tus clientes, en PDF. Las de cada mes, con un clic desde una plantilla.</Text>
         </div>
         <Group gap="xs">
-          <Select data={years} value={year} onChange={(y) => y && setYear(y)} w={100} allowDeselect={false} aria-label="Año" />
-          <Button leftSection={<IconPlus size={18} />} disabled={noSetup} onClick={() => open({ kind: "invoice", invoice: null })}>
+          <Select data-tour="facturas-anio" data={years} value={year} onChange={(y) => y && setYear(y)} w={100} allowDeselect={false} aria-label="Año" />
+          <Button data-tour="facturas-nueva" leftSection={<IconPlus size={18} />} disabled={noSetup} onClick={() => open({ kind: "invoice", invoice: null })}>
             Nueva factura
           </Button>
         </Group>
@@ -400,7 +400,7 @@ export default function InvoicesPage() {
       )}
 
       {templates.length > 0 && (
-        <SimpleGrid cols={{ base: 1, md: 2, lg: 3 }}>
+        <SimpleGrid cols={{ base: 1, md: 2, lg: 3 }} data-tour="facturas-tarjetas">
           {templates.map((t) => (
             <Paper key={t.id} withBorder radius="md" p="md" style={{ borderLeft: `5px solid ${colorHex(t.color)}` }}>
               <Stack gap={6} h="100%" justify="space-between">
@@ -428,7 +428,7 @@ export default function InvoicesPage() {
         </SimpleGrid>
       )}
 
-      <SimpleGrid cols={{ base: 2, lg: 4 }}>
+      <SimpleGrid cols={{ base: 2, lg: 4 }} data-tour="facturas-resumen">
         <StatTile label={`Facturado en ${year}`} value={fmtEuros(stats.total)} hint={`${stats.count} facturas emitidas`} />
         <StatTile label="Base imponible" value={fmtEuros(stats.base)} hint="Sin IVA ni retenciones" />
         <StatTile
@@ -441,28 +441,28 @@ export default function InvoicesPage() {
 
       <Tabs value={tab} onChange={(t) => t && setTab(t as Tab)}>
         <Tabs.List>
-          <Tabs.Tab value="facturas" leftSection={<IconFileEuro size={16} />}>
+          <Tabs.Tab data-tour="facturas-tab-facturas" value="facturas" leftSection={<IconFileEuro size={16} />}>
             Facturas
           </Tabs.Tab>
-          <Tabs.Tab value="plantillas" leftSection={<IconTemplate size={16} />}>
+          <Tabs.Tab data-tour="facturas-tab-plantillas" value="plantillas" leftSection={<IconTemplate size={16} />}>
             Plantillas
           </Tabs.Tab>
-          <Tabs.Tab value="emisores" leftSection={<IconUser size={16} />}>
+          <Tabs.Tab data-tour="facturas-tab-emisores" value="emisores" leftSection={<IconUser size={16} />}>
             Quién factura
           </Tabs.Tab>
-          <Tabs.Tab value="clientes" leftSection={<IconBuildingStore size={16} />}>
+          <Tabs.Tab data-tour="facturas-tab-clientes" value="clientes" leftSection={<IconBuildingStore size={16} />}>
             Clientes
           </Tabs.Tab>
         </Tabs.List>
 
         <Tabs.Panel value="facturas" pt="md">
-          <Card withBorder padding={0}>
+          <Card withBorder padding={0} data-tour="facturas-lista">
             {invoiceTable}
           </Card>
         </Tabs.Panel>
 
         <Tabs.Panel value="plantillas" pt="md">
-          <Stack>
+          <Stack data-tour="facturas-plantillas">
             <Group justify="space-between">
               <Text size="sm" c="dimmed">
                 Las facturas que se repiten: quién factura, a quién, los conceptos y los impuestos. «{"{mes}"}» se cambia por el mes.
@@ -533,12 +533,12 @@ export default function InvoicesPage() {
         </Tabs.Panel>
 
         <Tabs.Panel value="emisores" pt="md">
-          <Stack>
+          <Stack data-tour="facturas-emisores">
             <Group justify="space-between">
               <Text size="sm" c="dimmed">
                 Tú como autónomo, tu sociedad u otra empresa: cada uno con sus datos, su numeración y sus impuestos de siempre.
               </Text>
-              <Button variant="light" leftSection={<IconPlus size={16} />} onClick={() => open({ kind: "issuer", issuer: null })}>
+              <Button data-tour="facturas-nuevo-emisor" variant="light" leftSection={<IconPlus size={16} />} onClick={() => open({ kind: "issuer", issuer: null })}>
                 Añadir
               </Button>
             </Group>
@@ -592,7 +592,7 @@ export default function InvoicesPage() {
         </Tabs.Panel>
 
         <Tabs.Panel value="clientes" pt="md">
-          <Stack>
+          <Stack data-tour="facturas-clientes">
             <Group justify="space-between">
               <Text size="sm" c="dimmed">
                 A quién facturas. El NIF/CIF y la dirección hacen falta para emitirle una factura.

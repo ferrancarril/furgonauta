@@ -180,6 +180,7 @@ function JobForm({
         )}
 
         <MultiSelect
+          wrapperProps={{ "data-tour": "equipos-trabajo-personas" }}
           label="Personas"
           description="Todas las que van, conductores incluidos. Esos días no cuentan en su equipo habitual."
           data={peopleOptions}
@@ -187,7 +188,7 @@ function JobForm({
           {...form.getInputProps("people")}
         />
 
-        <div>
+        <div data-tour="equipos-trabajo-vehiculos">
           <Text size="sm" fw={500}>
             Vehículos
           </Text>
@@ -238,7 +239,7 @@ function JobForm({
           </Alert>
         )}
         <Group justify="flex-end">
-          <Button variant="default" onClick={onCancel}>
+          <Button variant="default" onClick={onCancel} data-tour="formulario-cancelar">
             Cancelar
           </Button>
           <Button type="submit" loading={saving}>
@@ -272,7 +273,7 @@ export default function SpecialJobs({
   }
 
   return (
-    <Stack gap="sm">
+    <Stack gap="sm" data-tour="equipos-trabajos">
       <Group justify="space-between" align="flex-end">
         <div>
           <Title order={3}>Trabajos especiales</Title>
@@ -281,7 +282,7 @@ export default function SpecialJobs({
             equipos habituales no se tocan.
           </Text>
         </div>
-        <Button variant="light" leftSection={<IconUsersGroup size={18} />} onClick={() => setModal({ job: null })}>
+        <Button data-tour="equipos-nuevo-trabajo" variant="light" leftSection={<IconUsersGroup size={18} />} onClick={() => setModal({ job: null })}>
           Nuevo trabajo especial
         </Button>
       </Group>

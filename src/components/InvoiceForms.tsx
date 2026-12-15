@@ -72,7 +72,7 @@ function LinesEditor({
 }) {
   const set = (i: number, patch: Partial<EditLine>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   return (
-    <Stack gap={6}>
+    <Stack gap={6} data-tour="factura-lineas">
       <Group gap="xs" wrap="nowrap">
         <Text size="sm" fw={500} style={{ flex: 1 }}>
           Concepto
@@ -142,7 +142,7 @@ function TaxFields({
   onIrpf: (v: number | string) => void;
 }) {
   return (
-    <SimpleGrid cols={2}>
+    <SimpleGrid cols={2} data-tour="factura-impuestos">
       <NumberInput label="IVA" {...money} suffix=" %" value={vat} onChange={onVat} description="Lo normal es 21 %" />
       <div>
         <NumberInput
@@ -186,7 +186,7 @@ function TotalsBox({ lines, vat, irpf }: { lines: EditLine[]; vat: number | stri
     </Group>
   );
   return (
-    <Paper withBorder p="sm" radius="md" bg="var(--mantine-color-gray-0)" ml="auto" w={320}>
+    <Paper withBorder p="sm" radius="md" bg="var(--mantine-color-gray-0)" ml="auto" w={320} data-tour="factura-totales">
       <Stack gap={4}>
         {row("Base imponible", t.baseCents)}
         {row(`IVA ${fmtRate(vatBp)}`, t.vatCents)}
@@ -347,8 +347,8 @@ export function InvoiceForm({
         {rect && <TextInput label="Motivo de la rectificación" required placeholder="Importe equivocado, servicio no prestado…" {...form.getInputProps("rectifyReason")} />}
         <Textarea label="Observaciones" description="Salen en la factura" autosize minRows={1} {...form.getInputProps("notes")} />
         {error && <Alert color="red">{error}</Alert>}
-        <Group justify="flex-end">
-          <Button variant="default" onClick={onCancel}>
+        <Group justify="flex-end" data-tour="factura-botones">
+          <Button variant="default" onClick={onCancel} data-tour="formulario-cancelar">
             Cancelar
           </Button>
           <Button type="submit" variant="light" loading={saving}>
@@ -477,7 +477,7 @@ export function TemplateForm({
         <Textarea label="Observaciones" description="Salen en cada factura" autosize minRows={1} {...form.getInputProps("notes")} />
         {error && <Alert color="red">{error}</Alert>}
         <Group justify="flex-end">
-          <Button variant="default" onClick={onCancel}>
+          <Button variant="default" onClick={onCancel} data-tour="formulario-cancelar">
             Cancelar
           </Button>
           <Button type="submit" loading={saving}>
@@ -578,7 +578,7 @@ export function IssuerForm({ issuer, onSaved, onCancel }: { issuer: Issuer | nul
           <TextInput label="IBAN para cobrar" description="Sale en la factura" {...form.getInputProps("iban")} />
         </SimpleGrid>
         <TaxFields vat={v.vat} irpf={v.irpf} onVat={(x) => form.setFieldValue("vat", x)} onIrpf={(x) => form.setFieldValue("irpf", x)} />
-        <Paper withBorder p="sm" radius="md">
+        <Paper withBorder p="sm" radius="md" data-tour="emisor-numeracion">
           <Text size="sm" fw={600} mb={4}>
             Numeración
           </Text>
@@ -628,7 +628,7 @@ export function IssuerForm({ issuer, onSaved, onCancel }: { issuer: Issuer | nul
         />
         {error && <Alert color="red">{error}</Alert>}
         <Group justify="flex-end">
-          <Button variant="default" onClick={onCancel}>
+          <Button variant="default" onClick={onCancel} data-tour="formulario-cancelar">
             Cancelar
           </Button>
           <Button type="submit" loading={saving}>
@@ -691,7 +691,7 @@ export function ClientForm({ client, onSaved, onCancel }: { client: Client | nul
         <Textarea label="Notas" description="Para ti; no salen en la factura" autosize minRows={1} {...form.getInputProps("notes")} />
         {error && <Alert color="red">{error}</Alert>}
         <Group justify="flex-end">
-          <Button variant="default" onClick={onCancel}>
+          <Button variant="default" onClick={onCancel} data-tour="formulario-cancelar">
             Cancelar
           </Button>
           <Button type="submit" loading={saving}>

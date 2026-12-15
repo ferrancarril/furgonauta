@@ -92,7 +92,7 @@ function ExportCard() {
   }
 
   return (
-    <Card withBorder padding="lg">
+    <Card withBorder padding="lg" data-tour="importar-exportar">
       <Group gap="sm" mb="sm">
         <ThemeIcon variant="light" size="lg" radius="xl">
           <IconFileSpreadsheet size={20} />
@@ -100,10 +100,18 @@ function ExportCard() {
         <Title order={4}>Exportar a Excel</Title>
       </Group>
       <Stack gap="sm">
-        <Select label="¿Qué quieres sacar?" data={EXPORTS} value={kind} onChange={(v) => v && setKind(v as ExportKind)} allowDeselect={false} />
+        <Select
+          label="¿Qué quieres sacar?"
+          data={EXPORTS}
+          value={kind}
+          onChange={(v) => v && setKind(v as ExportKind)}
+          allowDeselect={false}
+          wrapperProps={{ "data-tour": "importar-exportar-que" }}
+        />
         {def.usesPeriod && (
           <>
             <SegmentedControl
+              data-tour="importar-exportar-periodo"
               fullWidth
               value={period}
               onChange={(v) => setPeriod(v as Period)}
@@ -121,7 +129,13 @@ function ExportCard() {
           </>
         )}
         <Group>
-          <Button leftSection={<IconFileTypeXls size={18} />} onClick={run} loading={busy} disabled={def.usesPeriod && !range}>
+          <Button
+            leftSection={<IconFileTypeXls size={18} />}
+            onClick={run}
+            loading={busy}
+            disabled={def.usesPeriod && !range}
+            data-tour="importar-exportar-boton"
+          >
             Exportar a Excel…
           </Button>
         </Group>
@@ -160,7 +174,7 @@ function GestoriaCard() {
   }
 
   return (
-    <Card withBorder padding="lg">
+    <Card withBorder padding="lg" data-tour="importar-gestoria">
       <Group gap="sm" mb="sm">
         <ThemeIcon variant="light" size="lg" radius="xl" color="teal">
           <IconPackageExport size={20} />
@@ -253,7 +267,7 @@ function ImportCard() {
   }
 
   return (
-    <Card withBorder padding="lg">
+    <Card withBorder padding="lg" data-tour="importar-importar">
       <Group gap="sm" mb="sm">
         <ThemeIcon variant="light" size="lg" radius="xl" color="grape">
           <IconFileUpload size={20} />
@@ -265,7 +279,7 @@ function ImportCard() {
         guardar nada verás qué filas entran y cuáles tienen algún problema.
       </Text>
       <Stack gap="md">
-        <SimpleGrid cols={{ base: 1, md: 3 }} style={{ alignItems: "end" }}>
+        <SimpleGrid cols={{ base: 1, md: 3 }} style={{ alignItems: "end" }} data-tour="importar-pasos">
           <Select
             label="1. ¿Qué vas a importar?"
             description={def.hint}
@@ -352,7 +366,7 @@ function ImportCard() {
 export default function ImportExportPage() {
   return (
     <Stack gap="lg">
-      <div>
+      <div data-tour="importar-cabecera">
         <Title order={2}>Importar y exportar</Title>
         <Text c="dimmed">Sacar los datos a Excel, preparar lo de la gestoría y traer datos que ya tengas.</Text>
       </div>
@@ -361,7 +375,7 @@ export default function ImportExportPage() {
         <GestoriaCard />
       </SimpleGrid>
       <ImportCard />
-      <List size="sm" c="dimmed" spacing={4}>
+      <List size="sm" c="dimmed" spacing={4} data-tour="importar-notas">
         <List.Item>Al importar, cada fila se comprueba igual que si la escribieras a mano en la app.</List.Item>
         <List.Item>Para tickets, gastos y km, los vehículos y trabajadores tienen que estar dados de alta antes.</List.Item>
       </List>

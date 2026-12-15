@@ -82,7 +82,7 @@ export default function PayrollSheet() {
 
   return (
     <Stack gap="md">
-      <Group justify="space-between">
+      <Group justify="space-between" data-tour="trabajadores-nominas-cabecera">
         <Text c="dimmed" size="sm" maw={560}>
           Copia aquí el coste empresa de cada nómina del resumen mensual de la gestoría (incluye pagas extra y
           horas). Si un mes no se rellena, los análisis usan el coste habitual de la ficha.
@@ -92,7 +92,7 @@ export default function PayrollSheet() {
 
       {error && <Alert color="red">{error}</Alert>}
 
-      <Card withBorder padding={0}>
+      <Card withBorder padding={0} data-tour="trabajadores-nominas-hoja">
         {rows === null ? (
           <Group p="xl" justify="center">
             <Loader />
@@ -156,7 +156,7 @@ export default function PayrollSheet() {
         )}
       </Card>
 
-      <Group justify="flex-end">
+      <Group justify="flex-end" data-tour="trabajadores-nominas-botones">
         <Button variant="default" leftSection={<IconCopy size={16} />} onClick={fillEstimates} disabled={!rows?.length}>
           Rellenar huecos con el coste habitual
         </Button>

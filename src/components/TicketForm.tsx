@@ -149,7 +149,7 @@ export default function TicketForm({
   return (
     <form onSubmit={form.onSubmit((values) => save(values, false))}>
       <Stack gap="md">
-        <SimpleGrid cols={2}>
+        <SimpleGrid cols={2} data-tour="ticket-fecha-vehiculo">
           <DateInput
             label="Fecha del ticket"
             valueFormat="DD/MM/YYYY"
@@ -170,7 +170,7 @@ export default function TicketForm({
           />
         </SimpleGrid>
 
-        <div>
+        <div data-tour="ticket-pago">
           <Text size="sm" fw={500} mb={4}>
             Forma de pago
           </Text>
@@ -199,11 +199,12 @@ export default function TicketForm({
           selectFirstOptionOnChange
           clearable
           required={v.payment === "efectivo"}
+          wrapperProps={{ "data-tour": "ticket-trabajador" }}
           nothingFoundMessage="Da de alta trabajadores en «Trabajadores»"
           {...form.getInputProps("employeeId")}
         />
 
-        <SimpleGrid cols={3} style={{ alignItems: "end" }}>
+        <SimpleGrid cols={3} style={{ alignItems: "end" }} data-tour="ticket-importe">
           <NumberInput
             label="Importe total"
             description="IVA incluido"
@@ -235,7 +236,7 @@ export default function TicketForm({
           />
         </SimpleGrid>
 
-        <SimpleGrid cols={2}>
+        <SimpleGrid cols={2} data-tour="ticket-factura">
           <Autocomplete label="Gasolinera" placeholder="Repsol Getafe…" data={stations} {...form.getInputProps("station")} />
           <TextInput label="Nº de factura" {...form.getInputProps("invoiceNumber")} />
         </SimpleGrid>
@@ -268,7 +269,7 @@ export default function TicketForm({
         )}
 
         <Group justify="flex-end">
-          <Button variant="default" onClick={onCancel}>
+          <Button variant="default" onClick={onCancel} data-tour="formulario-cancelar">
             Cancelar
           </Button>
           {!ticket && (

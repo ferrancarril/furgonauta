@@ -96,7 +96,7 @@ export default function OdometerResetModal({
           </Group>
           {error && <Alert color="red">{error}</Alert>}
           <Group justify="flex-end">
-            <Button variant="default" onClick={onClose}>
+            <Button variant="default" onClick={onClose} data-tour="formulario-cancelar">
               Cancelar
             </Button>
             <Button onClick={() => setStep(2)} disabled={!ready}>

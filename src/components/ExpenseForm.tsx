@@ -153,7 +153,7 @@ export default function ExpenseForm({
   return (
     <form onSubmit={form.onSubmit((values) => save(values, false))}>
       <Stack gap="md">
-        <SimpleGrid cols={3}>
+        <SimpleGrid cols={3} data-tour="gasto-basico">
           <DateInput label="Fecha" valueFormat="DD/MM/YYYY" maxDate={todayIso()} required {...form.getInputProps("expenseDate")} />
           <Select
             label="Categoría"
@@ -178,9 +178,14 @@ export default function ExpenseForm({
           />
         </SimpleGrid>
 
-        <TextInput label="Concepto" placeholder="Cambio de aceite y filtros, peaje AP-7…" {...form.getInputProps("description")} />
+        <TextInput
+          label="Concepto"
+          placeholder="Cambio de aceite y filtros, peaje AP-7…"
+          wrapperProps={{ "data-tour": "gasto-concepto" }}
+          {...form.getInputProps("description")}
+        />
 
-        <SimpleGrid cols={2}>
+        <SimpleGrid cols={2} data-tour="gasto-vehiculo-trabajador">
           <Select
             label="Vehículo"
             description={
@@ -224,11 +229,11 @@ export default function ExpenseForm({
           </Text>
         )}
 
-        <SimpleGrid cols={2}>
+        <SimpleGrid cols={2} data-tour="gasto-proveedor">
           <Autocomplete label="Proveedor" placeholder="Taller, gestoría…" data={suppliers} {...form.getInputProps("supplier")} />
           <TextInput label="Nº de factura" {...form.getInputProps("invoiceNumber")} />
         </SimpleGrid>
-        <Group gap="xl">
+        <Group gap="xl" data-tour="gasto-casillas">
           <Checkbox label="Tiene factura" {...form.getInputProps("withInvoice", { type: "checkbox" })} />
           <Checkbox
             label="Lo pagó un trabajador con el efectivo entregado"
@@ -247,6 +252,7 @@ export default function ExpenseForm({
           accept={PHOTO_ACCEPT}
           clearable
           leftSection={<IconPaperclip size={16} />}
+          wrapperProps={{ "data-tour": "gasto-foto" }}
           value={photo}
           onChange={setPhoto}
         />
@@ -268,8 +274,8 @@ export default function ExpenseForm({
           </Alert>
         )}
 
-        <Group justify="flex-end">
-          <Button variant="default" onClick={onCancel}>
+        <Group justify="flex-end" data-tour="gasto-botones">
+          <Button variant="default" onClick={onCancel} data-tour="formulario-cancelar">
             Cancelar
           </Button>
           {!expense && (

@@ -28,6 +28,7 @@ mod tests {
     use crate::special_jobs::{JobPerson, JobVehicle, JobVehicleInput, SpecialJob, SpecialJobInput};
     use crate::calendar::{DayCount, Holiday, HolidayInput, HolidayPlace, HolidayProposal, ProposedHoliday, WorkSettings};
     use crate::trash::TrashItem;
+    use crate::settings::TutorialState;
     use crate::invoices::{
         Client, ClientInput, Invoice, InvoiceInput, InvoiceLine, InvoicePdf, InvoiceTemplate, Issuer, IssuerInput, Party,
         TemplateInput, Totals,
@@ -48,6 +49,7 @@ mod tests {
             CashHandoutInput, HandoutPerson, HandoutPlan,
             InvoiceLine, Totals, IssuerInput, Issuer, ClientInput, Client, TemplateInput, InvoiceTemplate, Party,
             InvoiceInput, Invoice, InvoicePdf,
+            TutorialState,
             ExpenseInput, Expense, TeamInput, Team, AbsenceInput, Absence, VacationSummary,
             MonthStat, VehicleStat, CategoryStat, EmployeeStat, Analytics, TrashItem,
             BackupStatus, LocalCopy, ExportResult,

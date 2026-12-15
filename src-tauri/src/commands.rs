@@ -26,6 +26,7 @@ use crate::invoices::{
 use crate::fuel::{
     self, CashBalance, CashHandoutInput, CashMovementInput, FuelSummary, HandoutPlan, LedgerEntry, Ticket, TicketInput,
 };
+use crate::settings::{self, TutorialState};
 use crate::special_jobs::{self, SpecialJob, SpecialJobInput};
 use crate::teams::{self, Team, TeamInput};
 use crate::trash::{self, TrashItem};
@@ -648,4 +649,21 @@ pub fn invoice_pdf(state: State<AppState>, id: i64) -> AppResult<InvoicePdf> {
 #[tauri::command(async)]
 pub fn save_invoice_pdf(state: State<AppState>, id: i64, path: String) -> AppResult<()> {
     invoices::save_pdf(&*db(&state)?, id, Path::new(&path))
+}
+
+// --- Recorrido guiado ---------------------------------------------------------
+
+#[tauri::command(async)]
+pub fn tutorial_state(state: State<AppState>) -> AppResult<TutorialState> {
+    settings::tutorial_state(&*db(&state)?)
+}
+
+#[tauri::command(async)]
+pub fn set_tutorial_seen(state: State<AppState>, version: String) -> AppResult<()> {
+    settings::set_tutorial_seen(&*db(&state)?, &version)
+}
+
+#[tauri::command(async)]
+pub fn mark_tutorial_done(state: State<AppState>, chapter: String) -> AppResult<()> {
+    settings::mark_tutorial_done(&*db(&state)?, &chapter)
 }

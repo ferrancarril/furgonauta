@@ -282,6 +282,12 @@ export type InvoicePdf = { mime: string, dataBase64: string,
  */
 fileName: string, };
 
+export type TutorialState = { seenVersion: string | null, done: Array<string>, 
+/**
+ * Si ya hay vehículos o trabajadores: alguien que ya usaba la aplicación.
+ */
+hasData: boolean, };
+
 export type ExpenseInput = { expenseDate: string, category: "mantenimiento" | "reparacion" | "neumaticos" | "itv" | "tacografo" | "adblue" | "peajes" | "parking" | "lavado" | "multas" | "seguros" | "impuestos" | "alquiler_vehiculos" | "danos" | "dietas" | "formacion" | "telefonia" | "suministros" | "alquiler_local" | "gestoria" | "bancos" | "material" | "otros", vehicleId: number | null, employeeId: number | null, 
 /**
  * Negativo para una devolución o abono.

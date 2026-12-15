@@ -161,6 +161,21 @@ wraps every `invoke`. Don't hand-edit `bindings.ts`; CI fails if it is stale.
   `lib/labels.ts`. Charts use a fixed categorical palette defined in `AnalyticsPage.tsx`; keep the
   order.
 
+### Guided tour (`src/tutorial`)
+
+- One chapter per screen in `tutorial/chapters/*.ts`, listed in order in `chapters/index.ts`. A
+  step lights up the element marked `data-tour="<id>"` (ids prefixed with the page; form Cancel buttons
+  use `formulario-cancelar`). For Mantine inputs put it in `wrapperProps` so the label is included.
+  `click` opens a tab before the step; `advanceOn: "click"` makes the user do it; steps inside a form the
+  tour opened get `modal: true` and end on its Cancelar, so nothing is ever saved.
+- **Every user-visible feature gets tour steps in the same change**, with `since` set to the version
+  that will ship it. Users who already know an older version are offered only the steps newer than
+  theirs (`tutorial.seen_version` in `settings`); people with data and no record count as knowing
+  `BASELINE_VERSION` (0.2.0). Step ids are stable: renaming one doesn't make it "new" but drops its
+  history, and changing `since` of an old step makes it show up as news again.
+- The «Ayuda» page repeats everything, one chapter or one version's news; the sidebar button explains
+  the current screen (`chapterForPage`). Text is for the owner: plain Spanish, button names in bold.
+
 ## Windows editing gotcha
 
 On Windows, don't rewrite source files with PowerShell `Get-Content`/`Set-Content` (it double-encodes

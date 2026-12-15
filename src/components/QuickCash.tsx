@@ -106,7 +106,7 @@ export default function QuickCash({ onDone, onCancel }: { onDone: () => void; on
 
   return (
     <Stack>
-      <Group grow align="flex-start">
+      <Group grow align="flex-start" data-tour="reparto-importe">
         <DateInput label="Día" valueFormat="DD/MM/YYYY" maxDate={todayIso()} value={date} onChange={setDate} required />
         <NumberInput
           label="Importe a cada uno"
@@ -150,7 +150,7 @@ export default function QuickCash({ onDone, onCancel }: { onDone: () => void; on
           <Loader size="sm" />
         </Group>
       ) : (
-        <SimpleGrid cols={2} spacing="xs">
+        <SimpleGrid cols={2} spacing="xs" data-tour="reparto-personas">
           {people.map((p) => {
             const note = why(p);
             const on = chosen.has(p.employeeId);
@@ -200,10 +200,11 @@ export default function QuickCash({ onDone, onCancel }: { onDone: () => void; on
 
       {error && <Alert color="red">{error}</Alert>}
       <Group justify="flex-end">
-        <Button variant="default" onClick={onCancel}>
+        <Button variant="default" onClick={onCancel} data-tour="formulario-cancelar">
           Cancelar
         </Button>
         <Button
+          data-tour="reparto-dar"
           size="md"
           leftSection={<IconCash size={20} />}
           loading={saving}

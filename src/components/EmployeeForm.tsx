@@ -137,7 +137,7 @@ export default function EmployeeForm({
         </SimpleGrid>
 
         <Divider label="Contrato" labelPosition="left" mt="xs" />
-        <SimpleGrid cols={3} style={{ alignItems: "end" }}>
+        <SimpleGrid cols={3} style={{ alignItems: "end" }} data-tour="trabajadores-form-contrato">
           <Select
             label="Puesto"
             description="Si te apuntas tú (porque a veces conduces), usa «Otro» y deja el coste vacío"
@@ -147,6 +147,7 @@ export default function EmployeeForm({
           />
           <Select label="Tipo de contrato" data={toOptions(CONTRACT_LABEL)} clearable {...form.getInputProps("contractType")} />
           <NumberInput
+            wrapperProps={{ "data-tour": "trabajadores-form-coste" }}
             label="Coste empresa al mes"
             description="Bruto + Seguridad Social (lo da la gestoría)"
             thousandSeparator="."
@@ -160,6 +161,7 @@ export default function EmployeeForm({
           <DateInput label="Fecha de alta" {...dateProps} {...form.getInputProps("hireDate")} />
           <DateInput label="Fin de contrato" description="Si es temporal" {...dateProps} {...form.getInputProps("contractEnd")} />
           <NumberInput
+            wrapperProps={{ "data-tour": "trabajadores-form-vacaciones" }}
             label={counting ? `Vacaciones al año (días ${counting})` : "Vacaciones al año"}
             description="Lo que diga su contrato o convenio"
             min={0}
@@ -191,7 +193,7 @@ export default function EmployeeForm({
           />
         </SimpleGrid>
 
-        <div>
+        <div data-tour="trabajadores-form-dias">
           <Text size="sm" fw={500}>
             Días que trabaja
           </Text>
@@ -231,7 +233,7 @@ export default function EmployeeForm({
         )}
 
         <Divider label="Carnets y tarjetas" labelPosition="left" mt="xs" />
-        <SimpleGrid cols={2} style={{ alignItems: "end" }}>
+        <SimpleGrid cols={2} style={{ alignItems: "end" }} data-tour="trabajadores-form-carnets">
           <TextInput label="Permisos de conducir" placeholder="B, C, C+E" {...form.getInputProps("licenseTypes")} />
           <DateInput label="Caducidad del carnet" {...dateProps} {...form.getInputProps("licenseExpiry")} />
           {form.values.professionalDriver && (
@@ -260,7 +262,7 @@ export default function EmployeeForm({
         <Textarea label="Notas" autosize minRows={2} {...form.getInputProps("notes")} />
         {error && <Alert color="red">{error}</Alert>}
         <Group justify="flex-end">
-          <Button variant="default" onClick={onCancel}>
+          <Button variant="default" onClick={onCancel} data-tour="formulario-cancelar">
             Cancelar
           </Button>
           <Button type="submit" loading={saving}>

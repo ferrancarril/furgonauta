@@ -139,7 +139,7 @@ function DocumentForm({
   return (
     <Stack>
       {!doc && (
-        <Group gap="sm" wrap="nowrap">
+        <Group gap="sm" wrap="nowrap" data-tour="documentos-form-archivo">
           <Button variant="default" leftSection={<IconPaperclip size={16} />} onClick={pick}>
             {file ? "Cambiar archivo…" : "Elegir archivo…"}
           </Button>
@@ -148,8 +148,16 @@ function DocumentForm({
           </Text>
         </Group>
       )}
-      <Select label="¿De quién es?" data={groupOptions(owners)} value={owner} onChange={setOwner} searchable required />
-      <SimpleGrid cols={2}>
+      <Select
+        label="¿De quién es?"
+        data={groupOptions(owners)}
+        value={owner}
+        onChange={setOwner}
+        searchable
+        required
+        wrapperProps={{ "data-tour": "documentos-form-de-quien" }}
+      />
+      <SimpleGrid cols={2} data-tour="documentos-form-tipo">
         <Autocomplete label="Tipo de documento" data={TYPES[ownerType]} value={docType} onChange={setDocType} required />
         <TextInput label="Título (opcional)" placeholder="Póliza Mapfre 2026" value={title} onChange={(e) => setTitle(e.currentTarget.value)} />
       </SimpleGrid>
@@ -160,11 +168,12 @@ function DocumentForm({
         value={expires}
         onChange={setExpires}
         clearable
+        wrapperProps={{ "data-tour": "documentos-form-caduca" }}
       />
       <Textarea label="Notas" autosize minRows={1} value={notes} onChange={(e) => setNotes(e.currentTarget.value)} />
       {error && <Alert color="red">{error}</Alert>}
       <Group justify="flex-end">
-        <Button variant="default" onClick={onCancel}>
+        <Button variant="default" onClick={onCancel} data-tour="formulario-cancelar">
           Cancelar
         </Button>
         <Button onClick={save} loading={saving}>
@@ -257,12 +266,12 @@ export default function DocumentsPage({ intent }: { intent?: NavIntent }) {
           </Stack>
         </Overlay>
       )}
-      <Group justify="space-between" align="flex-end">
+      <Group justify="space-between" align="flex-end" data-tour="documentos-cabecera">
         <div>
           <Title order={2}>Documentos</Title>
           <Text c="dimmed">Permisos, pólizas, contratos, DNI, carnets… guardados y a mano. También puedes arrastrar un archivo aquí.</Text>
         </div>
-        <Button leftSection={<IconPlus size={18} />} onClick={() => setModal({ doc: null, file: null, key: Date.now() })}>
+        <Button leftSection={<IconPlus size={18} />} onClick={() => setModal({ doc: null, file: null, key: Date.now() })} data-tour="documentos-nuevo">
           Añadir documento
         </Button>
       </Group>
@@ -277,9 +286,10 @@ export default function DocumentsPage({ intent }: { intent?: NavIntent }) {
         clearable
         searchable
         w={320}
+        wrapperProps={{ "data-tour": "documentos-filtro" }}
       />
 
-      <Card withBorder padding={0}>
+      <Card withBorder padding={0} data-tour="documentos-lista">
         {docs === null ? (
           <Group p="xl" justify="center">
             <Loader />

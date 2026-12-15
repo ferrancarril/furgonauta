@@ -48,10 +48,17 @@ export default function ArchiveModal({
     <Modal opened={opened} onClose={onClose} title={<Text fw={600} size="lg">{title}</Text>} closeOnClickOutside={false}>
       <Stack>
         <Text size="sm">{explanation}</Text>
-        <DateInput label={dateLabel} valueFormat="DD/MM/YYYY" value={date} onChange={setDate} required />
+        <DateInput
+          label={dateLabel}
+          valueFormat="DD/MM/YYYY"
+          value={date}
+          onChange={setDate}
+          required
+          wrapperProps={{ "data-tour": "archivar-fecha" }}
+        />
         {error && <Alert color="red">{error}</Alert>}
         <Group justify="flex-end">
-          <Button variant="default" onClick={onClose}>
+          <Button variant="default" onClick={onClose} data-tour="formulario-cancelar">
             Cancelar
           </Button>
           <Button color="red" onClick={confirm} loading={saving} disabled={!date}>

@@ -112,7 +112,7 @@ export default function WorkCalendar({ initialYear, onChanged }: { initialYear: 
 
   return (
     <Stack gap="lg">
-      <div>
+      <div data-tour="vacaciones-cuenta">
         <Title order={5} mb={4}>
           Cómo cuenta la empresa las vacaciones
         </Title>
@@ -145,7 +145,7 @@ export default function WorkCalendar({ initialYear, onChanged }: { initialYear: 
 
       <Divider />
 
-      <div>
+      <div data-tour="vacaciones-festivos">
         <Group justify="space-between" mb="xs">
           <Title order={5}>Festivos</Title>
           <Group gap={4}>
@@ -165,11 +165,11 @@ export default function WorkCalendar({ initialYear, onChanged }: { initialYear: 
           para que los revises con el calendario oficial antes de guardarlos. Después puedes añadir los de empresa o
           los que falten.
         </Text>
-        <Button variant="light" leftSection={<IconFlag size={16} />} onClick={() => setProposing(true)} mb="sm">
+        <Button variant="light" leftSection={<IconFlag size={16} />} onClick={() => setProposing(true)} mb="sm" data-tour="vacaciones-proponer">
           Proponer los festivos de {year}
         </Button>
 
-        <Group align="flex-end" gap="xs" mb="sm" wrap="nowrap">
+        <Group align="flex-end" gap="xs" mb="sm" wrap="nowrap" data-tour="vacaciones-festivo-nuevo">
           <DateInput label="Día" valueFormat="DD/MM/YYYY" value={date} onChange={setDate} w={140} />
           <TextInput
             label="Nombre"
@@ -326,6 +326,7 @@ function HolidayProposalModal({
           value={place}
           onChange={(v) => v && setPlace(v)}
           allowDeselect={false}
+          wrapperProps={{ "data-tour": "vacaciones-propuesta-lugar" }}
         />
         {error && <Alert color="red">{error}</Alert>}
         {proposal === null ? (
@@ -333,12 +334,12 @@ function HolidayProposalModal({
         ) : (
           <>
             {proposal.checked ? (
-              <Alert color="teal" icon={<IconCircleCheck size={18} />}>
+              <Alert color="teal" icon={<IconCircleCheck size={18} />} data-tour="vacaciones-propuesta-aviso">
                 Coinciden con los publicados para {year} en el BOJA y el BOE. Aun así, échales un vistazo antes de
                 guardar.
               </Alert>
             ) : (
-              <Alert color="yellow" icon={<IconAlertTriangle size={18} />} title="Compruébalos antes de guardar">
+              <Alert color="yellow" icon={<IconAlertTriangle size={18} />} title="Compruébalos antes de guardar" data-tour="vacaciones-propuesta-aviso">
                 Son los festivos que suelen tocar cada año, no los oficiales de {year}. Míralos en el calendario laboral
                 que publican la Junta de Andalucía en el BOJA (los de la comunidad en primavera y los locales en otoño),
                 el BOE o tu ayuntamiento. Quita la marca de los que no toquen; los que falten puedes añadirlos después a
@@ -351,7 +352,7 @@ function HolidayProposalModal({
               </Text>
             )}
 
-            <Table verticalSpacing={4}>
+            <Table verticalSpacing={4} data-tour="vacaciones-propuesta-lista">
               <Table.Tbody>
                 {proposal.days.map((d) => (
                   <Table.Tr key={d.holidayDate}>
@@ -420,7 +421,7 @@ function HolidayProposalModal({
           </>
         )}
         <Group justify="flex-end">
-          <Button variant="default" onClick={onClose}>
+          <Button variant="default" onClick={onClose} data-tour="formulario-cancelar">
             Cancelar
           </Button>
           <Button onClick={save} loading={saving} disabled={!proposal || changes === 0}>

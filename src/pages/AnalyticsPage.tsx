@@ -29,10 +29,23 @@ const thisMonth = () => dayjs().format("YYYY-MM");
 const monthLabel = (m: string) => capitalize(dayjs(`${m}-01`).format("MMM YY")) + (m === thisMonth() ? " (en curso)" : "");
 const pct = (part: number, total: number) => (total > 0 ? Math.round((part / total) * 100) : 0);
 
-function ChartCard({ title, subtitle, children, table }: { title: string; subtitle?: string; children: React.ReactNode; table?: React.ReactNode }) {
+function ChartCard({
+  title,
+  subtitle,
+  children,
+  table,
+  tour,
+}: {
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+  table?: React.ReactNode;
+  /** Marca para el recorrido guiado (`data-tour`). */
+  tour?: string;
+}) {
   const [open, setOpen] = useState(false);
   return (
-    <Card withBorder padding="lg">
+    <Card withBorder padding="lg" data-tour={tour}>
       <Title order={4}>{title}</Title>
       {subtitle && (
         <Text size="sm" c="dimmed" mb="md">
@@ -186,14 +199,14 @@ export default function AnalyticsPage() {
 
   return (
     <Stack gap="lg">
-      <Group justify="space-between" align="flex-end">
+      <Group justify="space-between" align="flex-end" data-tour="analisis-cabecera">
         <div>
           <Title order={2}>Análisis</Title>
           <Text c="dimmed">
             Cuánto cuesta la empresa cada mes, cada vehículo y cada kilómetro. Los ingresos se sumarán cuando esté el módulo de rutas.
           </Text>
         </div>
-        <SegmentedControl data={PERIODS} value={period} onChange={setPeriod} />
+        <SegmentedControl data-tour="analisis-periodo" data={PERIODS} value={period} onChange={setPeriod} />
       </Group>
 
       {!data ? (
@@ -201,12 +214,13 @@ export default function AnalyticsPage() {
           <Loader />
         </Group>
       ) : !hasData ? (
-        <Alert color="gray" title="Todavía no hay datos en este periodo">
+        // Sin datos, el recorrido ilumina este aviso en lugar de las cifras.
+        <Alert color="gray" title="Todavía no hay datos en este periodo" data-tour="analisis-totales">
           Apunta kilómetros, tickets de combustible, gastos y nóminas, y aquí aparecerán los gráficos.
         </Alert>
       ) : (
         <>
-          <SimpleGrid cols={{ base: 2, lg: 4 }}>
+          <SimpleGrid cols={{ base: 2, lg: 4 }} data-tour="analisis-totales">
             <StatTile label="Coste total" value={fmtEuros(data.totalCents)} hint={`${months} ${months === 1 ? "mes" : "meses"}`} />
             <StatTile label="Coste medio al mes" value={fmtEuros(Math.round(avgCost))} hint={avgHint} />
             <StatTile label="Km recorridos" value={fmtKm(data.km)} hint={`${fmtNumber(Math.round(avgKm))} km/mes de media`} />
@@ -218,7 +232,7 @@ export default function AnalyticsPage() {
           </SimpleGrid>
 
           {notes.length > 0 && (
-            <Card withBorder padding="lg">
+            <Card withBorder padding="lg" data-tour="analisis-destacado">
               <Group gap="xs" mb="sm">
                 <ThemeIcon variant="light" radius="xl">
                   <IconBulb size={18} />
@@ -237,6 +251,7 @@ export default function AnalyticsPage() {
 
           <ChartCard
             title="Coste mensual por partida"
+            tour="analisis-mensual"
             subtitle="Personal, cuotas y seguros de vehículos, combustible y otros gastos"
             table={
               <Table striped fz="sm">
@@ -291,7 +306,7 @@ export default function AnalyticsPage() {
             />
           </ChartCard>
 
-          <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="lg">
+          <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="lg" data-tour="analisis-km">
             <ChartCard title="Km recorridos por mes" subtitle="Toda la flota, según las lecturas diarias">
               <BarChart
                 h={240}
@@ -324,6 +339,7 @@ export default function AnalyticsPage() {
           <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="lg">
             <ChartCard
               title="Coste por vehículo"
+              tour="analisis-vehiculos"
               subtitle="Combustible, gastos imputados y cuotas/seguro en el periodo"
               table={
                 <Table striped fz="sm">
@@ -376,7 +392,7 @@ export default function AnalyticsPage() {
               />
             </ChartCard>
 
-            <ChartCard title="Gastos por categoría" subtitle="Sin combustible, cuotas ni nóminas">
+            <ChartCard tour="analisis-categorias" title="Gastos por categoría" subtitle="Sin combustible, cuotas ni nóminas">
               {data.categories.length === 0 ? (
                 <Text c="dimmed" size="sm">
                   No hay gastos apuntados en este periodo.
@@ -401,7 +417,7 @@ export default function AnalyticsPage() {
 
           {/* A todo el ancho: la tabla de personal tiene cinco columnas y a media tarjeta se cortaba. */}
           <SimpleGrid cols={1} spacing="lg">
-            <ChartCard title="Precio medio del gasóleo" subtitle="Según los tickets con litros apuntados">
+            <ChartCard tour="analisis-gasoleo" title="Precio medio del gasóleo" subtitle="Según los tickets con litros apuntados">
               {monthly.some((m) => m.price != null) ? (
                 <LineChart
                   h={220}
@@ -421,7 +437,7 @@ export default function AnalyticsPage() {
               )}
             </ChartCard>
 
-            <Card withBorder padding="lg">
+            <Card withBorder padding="lg" data-tour="analisis-personal">
               <Title order={4}>Personal</Title>
               <Text size="sm" c="dimmed" mb="md">
                 Coste, ausencias y multas de cada trabajador en el periodo

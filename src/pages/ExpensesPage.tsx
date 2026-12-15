@@ -117,14 +117,14 @@ export default function ExpensesPage({ intent }: { intent?: NavIntent }) {
 
   return (
     <Stack gap="lg">
-      <Group justify="space-between" align="flex-end">
+      <Group justify="space-between" align="flex-end" data-tour="gastos-cabecera">
         <div>
           <Title order={2}>Gastos</Title>
           <Text c="dimmed">Talleres, peajes, multas, gestoría… todo lo que no es combustible ni nómina.</Text>
         </div>
         <Group gap="xs">
           <MonthNav month={month} onChange={setMonth} />
-          <Button leftSection={<IconPlus size={18} />} onClick={() => openNew()}>
+          <Button leftSection={<IconPlus size={18} />} onClick={() => openNew()} data-tour="gastos-nuevo">
             Nuevo gasto
           </Button>
         </Group>
@@ -132,7 +132,7 @@ export default function ExpensesPage({ intent }: { intent?: NavIntent }) {
 
       {error && <Alert color="red">{error}</Alert>}
 
-      <SimpleGrid cols={{ base: 2, lg: 4 }}>
+      <SimpleGrid cols={{ base: 2, lg: 4 }} data-tour="gastos-resumen">
         <StatTile label={`Gastos de ${dayjs(from).format("MMMM")}`} value={fmtEuros(total)} hint={`${filtered.length} apuntes`} />
         <StatTile
           label="Mayor partida"
@@ -147,7 +147,7 @@ export default function ExpensesPage({ intent }: { intent?: NavIntent }) {
         />
       </SimpleGrid>
 
-      <Group gap="sm">
+      <Group gap="sm" data-tour="gastos-filtros">
         <Select
           placeholder="Todas las categorías"
           data={CATEGORY_OPTIONS}
@@ -167,7 +167,7 @@ export default function ExpensesPage({ intent }: { intent?: NavIntent }) {
         />
       </Group>
 
-      <Card withBorder padding={0}>
+      <Card withBorder padding={0} data-tour="gastos-lista">
         {rows === null ? (
           <Group p="xl" justify="center">
             <Loader />

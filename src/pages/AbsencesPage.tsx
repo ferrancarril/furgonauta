@@ -177,7 +177,7 @@ function AbsenceForm({
   return (
     <form onSubmit={form.onSubmit(submit)}>
       <Stack>
-        <SimpleGrid cols={2}>
+        <SimpleGrid cols={2} data-tour="vacaciones-form-tipo">
           <Select
             label="Trabajador"
             data={employees.map((e) => ({ value: String(e.id), label: e.name }))}
@@ -207,7 +207,7 @@ function AbsenceForm({
           />
         )}
         {(preset || KIND_HELP[kind]) && (
-          <Alert variant="light" color="gray" p="xs">
+          <Alert variant="light" color="gray" p="xs" data-tour="vacaciones-form-ayuda">
             <Group justify="space-between" wrap="nowrap" gap="xs">
               <Text size="sm">{preset ? `Por ley: ${preset.note} El convenio puede dar más.` : KIND_HELP[kind]}</Text>
               {preset?.days && (
@@ -225,6 +225,7 @@ function AbsenceForm({
           valueFormat="DD/MM/YYYY"
           allowSingleDateInRange
           required
+          wrapperProps={{ "data-tour": "vacaciones-form-dias" }}
           {...form.getInputProps("range")}
         />
         {count && count.holidays.length > 0 && (
@@ -243,7 +244,7 @@ function AbsenceForm({
             <span />
           )}
           <Group>
-            <Button variant="default" onClick={onCancel}>
+            <Button variant="default" onClick={onCancel} data-tour="formulario-cancelar">
               Cancelar
             </Button>
             <Button type="submit" loading={saving}>
@@ -328,17 +329,22 @@ export default function AbsencesPage() {
 
   return (
     <Stack gap="lg">
-      <Group justify="space-between" align="flex-end">
+      <Group justify="space-between" align="flex-end" data-tour="vacaciones-cabecera">
         <div>
           <Title order={2}>Vacaciones y bajas</Title>
           <Text c="dimmed">Pulsa un día en el calendario para apuntar o cambiar una ausencia.</Text>
         </div>
         <Group gap="xs">
           <MonthNav month={month} onChange={setMonth} />
-          <Button variant="default" leftSection={<IconCalendarEvent size={18} />} onClick={() => setCalendarOpen(true)}>
+          <Button
+            variant="default"
+            leftSection={<IconCalendarEvent size={18} />}
+            onClick={() => setCalendarOpen(true)}
+            data-tour="vacaciones-boton-calendario"
+          >
             Calendario laboral
           </Button>
-          <Button leftSection={<IconPlus size={18} />} onClick={() => setModal({ absence: null, key: Date.now() })}>
+          <Button leftSection={<IconPlus size={18} />} onClick={() => setModal({ absence: null, key: Date.now() })} data-tour="vacaciones-nueva">
             Nueva ausencia
           </Button>
         </Group>
@@ -346,7 +352,7 @@ export default function AbsencesPage() {
 
       {error && <Alert color="red">{error}</Alert>}
 
-      <Group gap="md">
+      <Group gap="md" data-tour="vacaciones-leyenda">
         {(Object.keys(ABSENCE_LABEL) as AbsenceKind[]).map((k) => (
           <Group key={k} gap={6}>
             <Badge size="sm" color={ABSENCE_COLOR[k]} variant="filled" w={22} p={0}>
@@ -363,7 +369,7 @@ export default function AbsencesPage() {
         )}
       </Group>
 
-      <Card withBorder padding={0}>
+      <Card withBorder padding={0} data-tour="vacaciones-cuadrante">
         {absences === null ? (
           <Group p="xl" justify="center">
             <Loader />
@@ -486,7 +492,7 @@ export default function AbsencesPage() {
         )}
       </Card>
 
-      <div>
+      <div data-tour="vacaciones-saldo">
         <Group gap="xs" mb="sm" align="baseline">
           <Title order={4}>Vacaciones {year}</Title>
           <Text size="sm" c="dimmed">
@@ -531,6 +537,8 @@ export default function AbsencesPage() {
         position="right"
         size="lg"
         title={<Text fw={600} size="lg">Calendario laboral</Text>}
+        // Marca para el recorrido guiado (el tipo de Mantine no declara los data-*).
+        closeButtonProps={{ "data-tour": "vacaciones-calendario-cerrar" } as React.ComponentPropsWithoutRef<"button">}
       >
         {calendarOpen && <WorkCalendar initialYear={year} onChanged={load} />}
       </Drawer>

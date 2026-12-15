@@ -157,7 +157,7 @@ function Backups() {
         </Alert>
       )}
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="lg">
-        <Card withBorder padding="lg">
+        <Card withBorder padding="lg" data-tour="copias-usb">
           <Group gap="sm" mb="sm">
             <ThemeIcon variant="light" color={externalOld ? "orange" : "teal"} size="lg" radius="xl">
               <IconUsb size={20} />
@@ -184,7 +184,7 @@ function Backups() {
           )}
         </Card>
 
-        <Card withBorder padding="lg">
+        <Card withBorder padding="lg" data-tour="copias-diaria">
           <Group gap="sm" mb="sm">
             <ThemeIcon variant="light" color={status.dailyError ? "red" : "teal"} size="lg" radius="xl">
               {status.dailyError ? <IconAlertTriangle size={20} /> : <IconCircleCheck size={20} />}
@@ -215,7 +215,7 @@ function Backups() {
         </Card>
       </SimpleGrid>
 
-      <Card withBorder padding="lg">
+      <Card withBorder padding="lg" data-tour="copias-recuperar">
         <Group justify="space-between" mb="sm">
           <div>
             <Title order={4}>Recuperar una copia</Title>
@@ -335,23 +335,23 @@ function Trash() {
 export default function BackupsPage() {
   return (
     <Stack gap="lg">
-      <div>
+      <div data-tour="copias-cabecera">
         <Title order={2}>Copias de seguridad</Title>
         <Text c="dimmed">Para no perder nunca los datos, y para recuperar algo borrado sin querer.</Text>
       </div>
       <Tabs defaultValue="copias" keepMounted={false}>
         <Tabs.List>
-          <Tabs.Tab value="copias" leftSection={<IconUsb size={16} />}>
+          <Tabs.Tab value="copias" leftSection={<IconUsb size={16} />} data-tour="copias-tab-copias">
             Copias
           </Tabs.Tab>
-          <Tabs.Tab value="papelera" leftSection={<IconTrash size={16} />}>
+          <Tabs.Tab value="papelera" leftSection={<IconTrash size={16} />} data-tour="copias-tab-papelera">
             Papelera
           </Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="copias" pt="md">
           <Backups />
         </Tabs.Panel>
-        <Tabs.Panel value="papelera" pt="md">
+        <Tabs.Panel value="papelera" pt="md" data-tour="copias-papelera">
           <Text size="sm" c="dimmed" mb="sm">
             Lo que se borra se guarda aquí 90 días. Después se elimina del todo.
           </Text>

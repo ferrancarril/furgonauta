@@ -193,7 +193,7 @@ export default function VehicleForm({
     <form onSubmit={form.onSubmit(submit)}>
       <Stack gap="md">
         <Divider label="Datos básicos" labelPosition="left" />
-        <SimpleGrid cols={3} style={{ alignItems: "end" }}>
+        <SimpleGrid cols={3} style={{ alignItems: "end" }} data-tour="vehiculos-form-basicos">
           <TextInput
             label="Matrícula"
             placeholder="1234 BCD"
@@ -246,6 +246,7 @@ export default function VehicleForm({
 
         <Divider label="Régimen y coste" labelPosition="left" mt="xs" />
         <SegmentedControl
+          data-tour="vehiculos-form-regimen"
           data={[
             { value: "renting", label: "Renting" },
             { value: "leasing", label: "Leasing" },
@@ -254,7 +255,7 @@ export default function VehicleForm({
           {...form.getInputProps("ownership")}
         />
         {isContract ? (
-          <SimpleGrid cols={4} style={{ alignItems: "end" }}>
+          <SimpleGrid cols={4} style={{ alignItems: "end" }} data-tour="vehiculos-form-cuota">
             <NumberInput label="Cuota mensual" description="Lo que se paga cada mes" {...euroProps} {...form.getInputProps("monthlyCost")} />
             <DateField label="Inicio del contrato" value={v.contractStart} onChange={(d) => form.setFieldValue("contractStart", d)} />
             <DateField label="Fin del contrato" value={v.contractEnd} onChange={(d) => form.setFieldValue("contractEnd", d)} />
@@ -293,7 +294,7 @@ export default function VehicleForm({
         )}
 
         <Divider label="Seguro y revisiones" labelPosition="left" mt="xs" />
-        <SimpleGrid cols={3} style={{ alignItems: "end" }}>
+        <SimpleGrid cols={3} style={{ alignItems: "end" }} data-tour="vehiculos-form-seguro">
           <TextInput label="Aseguradora" {...form.getInputProps("insuranceCompany")} />
           <NumberInput label="Coste anual del seguro" {...euroProps} {...form.getInputProps("insuranceAnnual")} />
           <DateField
@@ -352,7 +353,7 @@ export default function VehicleForm({
             Se avisará en el inicio 30 días antes de cada vencimiento{own && v.financed ? " y de la última letra" : ""}.
           </Text>
           <Group>
-            <Button variant="default" onClick={onCancel}>
+            <Button variant="default" onClick={onCancel} data-tour="formulario-cancelar">
               Cancelar
             </Button>
             <Button type="submit" loading={saving}>

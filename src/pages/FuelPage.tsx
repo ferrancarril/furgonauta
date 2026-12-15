@@ -151,17 +151,22 @@ export default function FuelPage() {
 
   return (
     <Stack gap="lg">
-      <Group justify="space-between" align="flex-end">
+      <Group justify="space-between" align="flex-end" data-tour="combustible-cabecera">
         <div>
           <Title order={2}>Combustible</Title>
           <Text c="dimmed">Tickets de gasolinera y efectivo entregado a los trabajadores.</Text>
         </div>
         <Group gap="xs">
           <MonthNav month={month} onChange={setMonth} />
-          <Button variant="light" leftSection={<IconCash size={18} />} onClick={() => setQuickCash(true)}>
+          <Button
+            variant="light"
+            leftSection={<IconCash size={18} />}
+            onClick={() => setQuickCash(true)}
+            data-tour="combustible-entregar"
+          >
             Entregar dinero
           </Button>
-          <Button leftSection={<IconPlus size={18} />} onClick={() => openNewTicket()}>
+          <Button leftSection={<IconPlus size={18} />} onClick={() => openNewTicket()} data-tour="combustible-nuevo-ticket">
             Nuevo ticket
           </Button>
         </Group>
@@ -170,7 +175,7 @@ export default function FuelPage() {
       {error && <Alert color="red">{error}</Alert>}
 
       {summary && (
-        <SimpleGrid cols={{ base: 2, lg: 4 }}>
+        <SimpleGrid cols={{ base: 2, lg: 4 }} data-tour="combustible-resumen">
           <StatTile
             label={`Gasto en ${dayjs(from).format("MMMM")}`}
             value={fmtEuros(summary.totalCents)}
@@ -195,19 +200,19 @@ export default function FuelPage() {
 
       <Tabs value={tab} onChange={setTab} keepMounted={false}>
         <Tabs.List>
-          <Tabs.Tab value="tickets" leftSection={<IconGasStation size={16} />}>
+          <Tabs.Tab data-tour="combustible-tab-tickets" value="tickets" leftSection={<IconGasStation size={16} />}>
             Tickets
           </Tabs.Tab>
-          <Tabs.Tab value="efectivo" leftSection={<IconCash size={16} />}>
+          <Tabs.Tab data-tour="combustible-tab-efectivo" value="efectivo" leftSection={<IconCash size={16} />}>
             Efectivo por trabajador
           </Tabs.Tab>
-          <Tabs.Tab value="vehiculos" leftSection={<IconFileInvoice size={16} />}>
+          <Tabs.Tab data-tour="combustible-tab-vehiculos" value="vehiculos" leftSection={<IconFileInvoice size={16} />}>
             Consumo por vehículo
           </Tabs.Tab>
         </Tabs.List>
 
         <Tabs.Panel value="tickets" pt="md">
-          <Card withBorder padding={0}>
+          <Card withBorder padding={0} data-tour="combustible-tickets">
             {tickets === null ? (
               <Group p="xl" justify="center">
                 <Loader />
@@ -321,7 +326,7 @@ export default function FuelPage() {
         </Tabs.Panel>
 
         <Tabs.Panel value="efectivo" pt="md">
-          <Card withBorder padding={0}>
+          <Card withBorder padding={0} data-tour="combustible-efectivo">
             {balances === null ? (
               <Group p="xl" justify="center">
                 <Loader />
@@ -409,7 +414,7 @@ export default function FuelPage() {
         </Tabs.Panel>
 
         <Tabs.Panel value="vehiculos" pt="md">
-          <Card withBorder padding={0}>
+          <Card withBorder padding={0} data-tour="combustible-consumo">
             {!summary ? (
               <Group p="xl" justify="center">
                 <Loader />

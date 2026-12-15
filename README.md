@@ -22,6 +22,7 @@ cuesta cada vehículo y si cada ruta sale rentable, y para hacer las facturas a 
 | Análisis: coste mensual por partida, por vehículo, por km, por categoría y por trabajador | ✅ |
 | Histórico de costes: subir una cuota o un sueldo, o dar de baja algo, no reescribe los meses pasados | ✅ |
 | Papelera: todo lo borrado se puede deshacer al momento o recuperar durante 90 días | ✅ |
+| Ayuda: recorrido guiado e interactivo por todas las pantallas, repetible entero o por pantallas, y novedades de cada versión al actualizar | ✅ |
 | Copias de seguridad: diaria automática, copia completa a USB (zip con adjuntos), restaurar y recordatorio | ✅ |
 | Exportar todo a Excel (con el libro de facturas emitidas) y paquete mensual para la gestoría | ✅ |
 | Importar desde Excel con plantillas y vista previa antes de guardar | ✅ |

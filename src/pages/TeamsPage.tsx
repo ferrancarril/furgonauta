@@ -159,17 +159,17 @@ function TeamForm({
     <form onSubmit={form.onSubmit(submit)}>
       <Stack>
         {substitution && !team && (
-          <Text size="sm" c="dimmed">
+          <Text size="sm" c="dimmed" data-tour="equipos-sustitucion-explicacion">
             Para unos días concretos: vacaciones, una baja, un refuerzo… Los equipos de siempre no cambian. Esos días el
             vehículo y las personas que elijas salen de su equipo, y al terminar todo vuelve a estar como antes.
           </Text>
         )}
         <Select label="Vehículo" data={vehicleOptions} searchable required {...form.getInputProps("vehicleId")} />
-        <SimpleGrid cols={2}>
+        <SimpleGrid cols={2} data-tour="equipos-form-personas">
           <Select label="Conductor" data={people} searchable required {...form.getInputProps("driverId")} />
           <Select label="Ayudante" data={people} searchable clearable {...form.getInputProps("helperId")} />
         </SimpleGrid>
-        <SimpleGrid cols={2}>
+        <SimpleGrid cols={2} data-tour="equipos-form-fechas">
           <DateInput label={substitution ? "Primer día" : "Desde"} valueFormat="DD/MM/YYYY" required {...form.getInputProps("startDate")} />
           <DateInput
             label={substitution ? "Último día" : "Hasta"}
@@ -187,14 +187,14 @@ function TeamForm({
           {...form.getInputProps("notes")}
         />
         {!team && !substitution && (
-          <Text size="xs" c="dimmed">
+          <Text size="xs" c="dimmed" data-tour="equipos-form-aviso">
             Si el vehículo o alguna de estas personas estaba en otro equipo, ese equipo se cierra el día anterior. Para
             unos días sueltos usa «Nueva sustitución».
           </Text>
         )}
         {error && <Alert color="red">{error}</Alert>}
         <Group justify="flex-end">
-          <Button variant="default" onClick={onCancel}>
+          <Button variant="default" onClick={onCancel} data-tour="formulario-cancelar">
             Cancelar
           </Button>
           <Button type="submit" loading={saving}>
@@ -344,20 +344,26 @@ export default function TeamsPage() {
   return (
     <Stack gap="lg">
       <Group justify="space-between" align="flex-end">
-        <div>
+        <div data-tour="equipos-cabecera">
           <Title order={2}>Equipos</Title>
           <Text c="dimmed">Quién va en cada vehículo. Sirve para saber quién conducía cada día.</Text>
         </div>
         <Group>
-          <Switch label="Ver equipos anteriores" checked={showPast} onChange={(e) => setShowPast(e.currentTarget.checked)} />
+          <Switch
+            wrapperProps={{ "data-tour": "equipos-anteriores" }}
+            label="Ver equipos anteriores"
+            checked={showPast}
+            onChange={(e) => setShowPast(e.currentTarget.checked)}
+          />
           <Button
+            data-tour="equipos-nueva-sustitucion"
             variant="light"
             leftSection={<IconArrowsExchange size={18} />}
             onClick={() => setModal({ team: null, kind: "sustitucion" })}
           >
             Nueva sustitución
           </Button>
-          <Button leftSection={<IconPlus size={18} />} onClick={() => setModal({ team: null, kind: "fijo" })}>
+          <Button data-tour="equipos-nuevo" leftSection={<IconPlus size={18} />} onClick={() => setModal({ team: null, kind: "fijo" })}>
             Nuevo equipo
           </Button>
         </Group>
@@ -366,7 +372,7 @@ export default function TeamsPage() {
       {error && <Alert color="red">{error}</Alert>}
 
       {(vehiclesWithout.length > 0 || peopleWithout.length > 0) && teams && (
-        <SimpleGrid cols={2}>
+        <SimpleGrid cols={2} data-tour="equipos-sin-equipo">
           <Card withBorder padding="md">
             <Group gap="xs" mb="xs">
               <IconTruck size={18} />
@@ -406,7 +412,7 @@ export default function TeamsPage() {
         </SimpleGrid>
       )}
 
-      <Card withBorder padding={0}>
+      <Card withBorder padding={0} data-tour="equipos-lista">
         {teams === null ? (
           <Group p="xl" justify="center">
             <Loader />
@@ -463,7 +469,7 @@ export default function TeamsPage() {
       </Card>
 
       {substitutions.length > 0 && (
-        <Stack gap="sm">
+        <Stack gap="sm" data-tour="equipos-sustituciones">
           <div>
             <Title order={3}>Sustituciones</Title>
             <Text c="dimmed" size="sm">
