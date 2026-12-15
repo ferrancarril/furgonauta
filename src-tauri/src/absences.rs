@@ -188,6 +188,20 @@ pub fn create(conn: &Connection, input: AbsenceInput) -> AppResult<Absence> {
     get(conn, conn.last_insert_rowid())
 }
 
+/// Comprueba que una ausencia que vuelve de la papelera no se solapa con otra apuntada después.
+pub fn check_restored(conn: &Connection, id: i64) -> AppResult<()> {
+    let a = get(conn, id)?;
+    let input = AbsenceInput {
+        employee_id: a.employee_id,
+        kind: a.kind,
+        reason: a.reason,
+        start_date: a.start_date,
+        end_date: a.end_date,
+        notes: a.notes,
+    };
+    validate(conn, input, Some(id)).map(|_| ())
+}
+
 pub fn update(conn: &Connection, id: i64, input: AbsenceInput) -> AppResult<Absence> {
     let a = validate(conn, input, Some(id))?;
     let changed = conn.execute(

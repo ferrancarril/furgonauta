@@ -244,6 +244,7 @@ pub fn seed_if_empty(conn: &Connection) -> AppResult<()> {
                 start_date: iso(start),
                 end_date: None,
                 notes: None,
+                kind: None,
             },
         )?;
     }
@@ -270,6 +271,20 @@ pub fn seed_if_empty(conn: &Connection) -> AppResult<()> {
             },
         )?;
     }
+
+    // --- Una sustitución: mientras David está de vacaciones, Pablo lleva su furgoneta ---------
+    teams::create(
+        tx,
+        TeamInput {
+            vehicle_id: vehicle_ids[2],
+            driver_id: employee_ids[5],
+            helper_id: Some(employee_ids[8]),
+            start_date: rel(3).unwrap(),
+            end_date: rel(10),
+            notes: Some("Vacaciones de David".into()),
+            kind: Some(teams::SUBSTITUTION.into()),
+        },
+    )?;
 
     // --- Calendario laboral: festivos habituales de Sevilla este año y el siguiente, y uno de empresa
     for year in [now.year(), now.year() + 1] {

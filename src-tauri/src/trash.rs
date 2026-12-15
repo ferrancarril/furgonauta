@@ -111,6 +111,16 @@ pub fn restore(conn: &Connection, trash_id: i64) -> AppResult<()> {
             }
             other => other.into(),
         })?;
+    // Lo que se ha apuntado mientras estaba en la papelera puede chocar con él: entonces no se
+    // recupera (al salir sin confirmar, la transacción se deshace).
+    let row_id = tx.last_insert_rowid();
+    match table {
+        "teams" => crate::teams::check_restored(&tx, row_id),
+        "special_jobs" => crate::special_jobs::check_restored(&tx, row_id),
+        "absences" => crate::absences::check_restored(&tx, row_id),
+        _ => Ok(()),
+    }
+    .map_err(|e| AppError::validation(format!("No se puede recuperar: {e}")))?;
     tx.execute("DELETE FROM trash WHERE id = ?1", [trash_id])?;
     tx.commit()?;
     Ok(())

@@ -203,9 +203,14 @@ paidWithCash: boolean, };
 
 export type Expense = { id: number, expenseDate: string, category: "mantenimiento" | "reparacion" | "neumaticos" | "itv" | "tacografo" | "adblue" | "peajes" | "parking" | "lavado" | "multas" | "seguros" | "impuestos" | "alquiler_vehiculos" | "danos" | "dietas" | "formacion" | "telefonia" | "suministros" | "alquiler_local" | "gestoria" | "bancos" | "material" | "otros", vehicleId: number | null, plate: string | null, employeeId: number | null, employeeName: string | null, amountCents: number, description: string | null, supplier: string | null, invoiceNumber: string | null, withInvoice: boolean, hasPhoto: boolean, notes: string | null, paidWithCash: boolean, createdAt: string, };
 
-export type TeamInput = { vehicleId: number, driverId: number, helperId: number | null, startDate: string, endDate: string | null, notes: string | null, };
+export type TeamInput = { vehicleId: number, driverId: number, helperId: number | null, startDate: string, endDate: string | null, notes: string | null, 
+/**
+ * "fijo" o "sustitucion". Al crear, si falta: sustitución si tiene fecha de fin. Al editar
+ * no se cambia.
+ */
+kind?: "fijo" | "sustitucion", };
 
-export type Team = { id: number, vehicleId: number, plate: string, driverId: number, driverName: string, helperId: number | null, helperName: string | null, startDate: string, endDate: string | null, notes: string | null, };
+export type Team = { id: number, vehicleId: number, plate: string, driverId: number, driverName: string, helperId: number | null, helperName: string | null, startDate: string, endDate: string | null, notes: string | null, kind: "fijo" | "sustitucion", };
 
 export type AbsenceInput = { employeeId: number, kind: "vacaciones" | "asuntos_propios" | "permiso" | "baja" | "nacimiento" | "no_retribuido" | "otro", 
 /**

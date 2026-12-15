@@ -33,6 +33,7 @@ import {
   type VehicleListItem,
 } from "../api";
 import { fmtDate, todayIso } from "../lib/format";
+import { vehiclesOn } from "../lib/teams";
 import { deleteWithUndo } from "../lib/undo";
 
 interface VehicleRow {
@@ -87,8 +88,19 @@ function JobForm({
   });
   const v = form.values;
 
-  const peopleOptions = employees.map((e) => ({ value: String(e.id), label: e.name }));
-  const vehicleOptions = vehicles.map((x) => ({ value: String(x.id), label: x.plate }));
+  // Las listas solo traen a los que siguen; un trabajo antiguo puede tener a alguien que ya se fue.
+  const peopleOptions = [
+    ...employees.map((e) => ({ value: String(e.id), label: e.name })),
+    ...(job?.people ?? [])
+      .filter((p) => !employees.some((e) => e.id === p.employeeId))
+      .map((p) => ({ value: String(p.employeeId), label: `${p.name} (ya no está)` })),
+  ];
+  const vehicleOptions = [
+    ...vehicles.map((x) => ({ value: String(x.id), label: x.plate })),
+    ...(job?.vehicles ?? [])
+      .filter((x) => !vehicles.some((y) => y.id === x.vehicleId))
+      .map((x) => ({ value: String(x.vehicleId), label: `${x.plate} (retirado)` })),
+  ];
   const chosenPeople = peopleOptions.filter((p) => v.people.includes(p.value));
 
   /** Añade de golpe un equipo habitual: su vehículo con su conductor, y su ayudante. */
@@ -128,9 +140,8 @@ function JobForm({
     }
   }
 
-  // Los equipos que trabajan el primer día del trabajo (uno por vehículo).
-  const day = v.startDate ?? todayIso();
-  const currentTeams = teams.filter((t) => t.startDate <= day && (t.endDate == null || t.endDate >= day));
+  // Los equipos que trabajan el primer día del trabajo (uno por vehículo, con las sustituciones).
+  const currentTeams = [...vehiclesOn(teams, v.startDate ?? todayIso()).values()];
 
   return (
     <form onSubmit={form.onSubmit(save)}>

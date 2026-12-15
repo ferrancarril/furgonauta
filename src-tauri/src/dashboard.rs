@@ -243,14 +243,38 @@ pub fn build(conn: &Connection, now: NaiveDate) -> AppResult<Dashboard> {
     let horizon = (now + Duration::days(ABSENCE_WARN_DAYS)).format(DATE_FMT).to_string();
     let upcoming = absences::list(conn, &today_iso, &horizon)?;
     let mut absent_today = Vec::new();
+    let staff: std::collections::HashMap<i64, employees::Employee> =
+        employees::all(conn, true)?.into_iter().map(|e| (e.id, e)).collect();
+    let horizon_date = now + Duration::days(ABSENCE_WARN_DAYS);
+    let calendar = crate::calendar::Calendar::load(conn, now, horizon_date)?;
+    let mut people_by_day: std::collections::HashMap<NaiveDate, std::collections::HashMap<i64, teams::Team>> =
+        std::collections::HashMap::new();
     for a in &upcoming {
+        let Some(who) = staff.get(&a.employee_id) else { continue };
+        // Quien ya no está en la empresa no cuenta como ausente.
+        if who.deactivated_on.as_deref().is_some_and(|off| off < a.start_date.as_str().max(today_iso.as_str())) {
+            continue;
+        }
         if a.start_date <= today_iso {
             absent_today.push(a.employee_name.clone());
         }
-        let check_date = a.start_date.as_str().max(today_iso.as_str());
-        let team = teams::on_date(conn, check_date)?
-            .into_iter()
-            .find(|t| t.driver_id == a.employee_id || t.helper_id == Some(a.employee_id));
+        // El primer día de la ausencia (desde hoy y dentro del aviso) que le tocaba trabajar y en el
+        // que estaba en un equipo: festivos y días libres no dejan a nadie sin ayudante.
+        let mut team = None;
+        let mut d = parse_date(a.start_date.as_str().max(today_iso.as_str()), "inicio")?;
+        let last = parse_date(&a.end_date, "fin")?.min(horizon_date);
+        while d <= last && team.is_none() {
+            if calendar.count(&who.work_days, d, d, crate::calendar::WORKING).working == 1 {
+                let people = match people_by_day.entry(d) {
+                    std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        e.insert(teams::people_on(conn, &d.format(DATE_FMT).to_string())?)
+                    }
+                };
+                team = people.get(&a.employee_id).cloned();
+            }
+            d += Duration::days(1);
+        }
         if let Some(t) = team {
             let start = parse_date(&a.start_date, "inicio")?;
             alerts.push(Alert {
@@ -364,6 +388,7 @@ mod tests {
                 start_date: fmt(now - Duration::days(30)),
                 end_date: None,
                 notes: None,
+                kind: None,
             },
         )
         .unwrap();
@@ -399,6 +424,66 @@ mod tests {
         settings::set(&conn, settings::EXTERNAL_BACKUP_LAST, &format!("{} 10:00", fmt(now - Duration::days(9)))).unwrap();
         let old = build(&conn, now).unwrap();
         assert!(old.alerts.iter().any(|a| a.message.starts_with("Hace 9 días")));
+    }
+
+    #[test]
+    fn absences_only_warn_on_days_someone_was_needed() {
+        let conn = open_in_memory().unwrap();
+        // Jueves 12 de marzo de 2026.
+        let now = NaiveDate::from_ymd_opt(2026, 3, 12).unwrap();
+        let v1 = create(&conn, sample("1111AAA"), None).unwrap().id;
+        let v2 = create(&conn, sample("2222BBB"), None).unwrap().id;
+        let [ana, luis, marta] = ["Ana", "Luis", "Marta"].map(|n| employees::create(&conn, employee(n)).unwrap().id);
+        let team = |v, d, start: &str, end: Option<&str>| TeamInput {
+            vehicle_id: v,
+            driver_id: d,
+            helper_id: None,
+            start_date: start.into(),
+            end_date: end.map(String::from),
+            notes: None,
+            kind: None,
+        };
+        teams::create(&conn, team(v1, ana, "2026-01-01", None)).unwrap();
+        teams::create(&conn, team(v2, luis, "2026-01-01", None)).unwrap();
+        let away = |who, from: &str, to: &str| {
+            absences::create(
+                &conn,
+                AbsenceInput {
+                    employee_id: who,
+                    kind: "asuntos_propios".into(),
+                    reason: None,
+                    start_date: from.into(),
+                    end_date: to.into(),
+                    notes: None,
+                },
+            )
+            .unwrap()
+        };
+        let team_alerts = || {
+            build(&conn, now)
+                .unwrap()
+                .alerts
+                .into_iter()
+                .filter(|a| a.message.contains("se queda incompleto"))
+                .map(|a| a.message)
+                .collect::<Vec<_>>()
+        };
+
+        // Ana libra el fin de semana: no hace falta avisar.
+        away(ana, "2026-03-14", "2026-03-15");
+        assert!(team_alerts().is_empty());
+
+        // Luis falta el lunes 16, cuando lleva el 1111AAA en una sustitución: el aviso es de ese.
+        teams::create(&conn, team(v1, luis, "2026-03-16", Some("2026-03-16"))).unwrap();
+        away(luis, "2026-03-16", "2026-03-16");
+        let alerts = team_alerts();
+        assert_eq!(alerts.len(), 1, "{alerts:?}");
+        assert!(alerts[0].contains("1111AAA"), "{alerts:?}");
+
+        // Quien se ha ido de la empresa no cuenta.
+        away(marta, "2026-03-12", "2026-03-13");
+        employees::set_active(&conn, marta, false, Some("2026-03-01".into())).unwrap();
+        assert!(build(&conn, now).unwrap().absent_today.is_empty());
     }
 
     #[test]

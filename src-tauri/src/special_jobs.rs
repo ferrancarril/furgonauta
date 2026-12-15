@@ -183,12 +183,18 @@ fn validate(conn: &Connection, input: SpecialJobInput, except_id: Option<i64>) -
         if !seen.insert(v.vehicle_id) {
             return Err(AppError::validation("Hay un vehículo repetido"));
         }
-        let active: Option<(String, bool)> = conn
-            .query_row("SELECT plate, active FROM vehicles WHERE id = ?1", [v.vehicle_id], |r| Ok((r.get(0)?, r.get(1)?)))
+        // Un vehículo retirado sirve en trabajos que terminaron antes de retirarlo (para poder
+        // editar los antiguos), no en los de después.
+        let vehicle: Option<(String, Option<String>)> = conn
+            .query_row("SELECT plate, deactivated_on FROM vehicles WHERE id = ?1", [v.vehicle_id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
             .optional()?;
-        match active {
+        match vehicle {
             None => return Err(AppError::validation("El vehículo no existe")),
-            Some((plate, false)) => return Err(AppError::validation(format!("{plate} está retirado de la flota"))),
+            Some((plate, Some(off))) if off < input.end_date => {
+                return Err(AppError::validation(format!("{plate} se retiró de la flota el {}", fmt_date(&off))))
+            }
             _ => {}
         }
     }
@@ -198,13 +204,17 @@ fn validate(conn: &Connection, input: SpecialJobInput, except_id: Option<i64>) -
     }
 
     for &id in &people {
-        let person: Option<(String, bool)> = conn
-            .query_row("SELECT name, active FROM employees WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+        let person: Option<(String, Option<String>)> = conn
+            .query_row("SELECT name, deactivated_on FROM employees WHERE id = ?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
             .optional()?;
         let name = match person {
             None => return Err(AppError::validation("El trabajador no existe")),
-            Some((name, false)) => return Err(AppError::validation(format!("{name} ya no trabaja aquí"))),
-            Some((name, true)) => name,
+            Some((name, Some(off))) if off < input.end_date => {
+                return Err(AppError::validation(format!("{name} dejó la empresa el {}", fmt_date(&off))))
+            }
+            Some((name, _)) => name,
         };
         // Quien está de vacaciones o de baja esos días no puede estar en el trabajo.
         let absence: Option<(String, String, String)> = conn
@@ -279,6 +289,51 @@ pub fn update(conn: &Connection, id: i64, input: SpecialJobInput) -> AppResult<S
     get(conn, id)
 }
 
+fn as_input(j: &SpecialJob) -> SpecialJobInput {
+    SpecialJobInput {
+        name: j.name.clone(),
+        start_date: j.start_date.clone(),
+        end_date: j.end_date.clone(),
+        vehicles: j.vehicles.iter().map(|v| JobVehicleInput { vehicle_id: v.vehicle_id, driver_id: v.driver_id }).collect(),
+        people: j.people.iter().map(|p| p.employee_id).collect(),
+        notes: j.notes.clone(),
+    }
+}
+
+/// Comprueba que un trabajo que vuelve de la papelera no choca con lo que se ha apuntado después.
+pub fn check_restored(conn: &Connection, id: i64) -> AppResult<()> {
+    let j = get(conn, id)?;
+    validate(conn, as_input(&j), Some(id)).map(|_| ())
+}
+
+/// Al retirar un vehículo o cuando alguien deja la empresa, sale de los trabajos especiales que
+/// empiezan después de esa fecha. Si un trabajo se queda sin nadie, va a la papelera.
+pub fn drop_retired(conn: &Connection, vehicle_id: Option<i64>, employee_id: Option<i64>, date: &str) -> AppResult<()> {
+    let jobs = raws(conn, "WHERE start_date > ?1", &[&date])?;
+    for mut job in jobs {
+        let before = (job.vehicles.len(), job.people.len());
+        job.vehicles.retain(|v| Some(v.vehicle_id) != vehicle_id);
+        for v in &mut job.vehicles {
+            if v.driver_id.is_some() && v.driver_id == employee_id {
+                v.driver_id = None;
+            }
+        }
+        job.people.retain(|p| Some(*p) != employee_id);
+        if (job.vehicles.len(), job.people.len()) == before {
+            continue;
+        }
+        if job.people.is_empty() {
+            delete(conn, job.id)?;
+        } else {
+            conn.execute(
+                "UPDATE special_jobs SET vehicles = ?1, people = ?2 WHERE id = ?3",
+                params![json(&job.vehicles)?, json(&job.people)?, job.id],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// Manda el trabajo a la papelera. Devuelve el id para «Deshacer».
 pub fn delete(conn: &Connection, id: i64) -> AppResult<i64> {
     let j = get(conn, id)?;
@@ -306,7 +361,7 @@ mod tests {
         let v2 = vehicles::create(&conn, vehicle("2222BBB"), None).unwrap().id;
         let [ana, luis, marta, pedro] =
             ["Ana", "Luis", "Marta", "Pedro"].map(|n| employees::create(&conn, employee(n)).unwrap().id);
-        let team = |v, d, h| TeamInput { vehicle_id: v, driver_id: d, helper_id: Some(h), start_date: "2026-01-01".into(), end_date: None, notes: None };
+        let team = |v, d, h| TeamInput { vehicle_id: v, driver_id: d, helper_id: Some(h), start_date: "2026-01-01".into(), end_date: None, notes: None, kind: None };
         teams::create(&conn, team(v1, ana, luis)).unwrap();
         teams::create(&conn, team(v2, marta, pedro)).unwrap();
 
@@ -365,5 +420,40 @@ mod tests {
         assert!(create(&conn, job("X", "2026-09-02", "2026-09-01", vec![], vec![ana])).is_err());
         assert!(create(&conn, job("X", "2026-09-01", "2026-09-01", vec![], vec![])).is_err());
         assert!(create(&conn, job("X", "2026-09-01", "2026-09-01", vec![], vec![ana])).is_ok());
+    }
+
+    #[test]
+    fn people_who_leave_stay_in_past_jobs_and_leave_future_ones() {
+        let conn = open_in_memory().unwrap();
+        let v = vehicles::create(&conn, vehicle("1111AAA"), None).unwrap().id;
+        let [ana, luis] = ["Ana", "Luis"].map(|n| employees::create(&conn, employee(n)).unwrap().id);
+        let past = create(&conn, job("Feria", "2026-04-10", "2026-04-12", vec![JobVehicleInput { vehicle_id: v, driver_id: Some(luis) }], vec![ana])).unwrap();
+        let future = create(&conn, job("Mudanza", "2026-12-20", "2026-12-21", vec![JobVehicleInput { vehicle_id: v, driver_id: Some(luis) }], vec![ana])).unwrap();
+        let only_luis = create(&conn, job("Reparto", "2026-12-22", "2026-12-22", vec![], vec![luis])).unwrap();
+        employees::set_active(&conn, luis, false, Some("2026-11-30".into())).unwrap();
+
+        // El trabajo antiguo se puede seguir editando con Luis dentro.
+        update(&conn, past.id, job("Feria de abril", "2026-04-10", "2026-04-12", vec![JobVehicleInput { vehicle_id: v, driver_id: Some(luis) }], vec![ana])).unwrap();
+        // En el futuro ya no está: el vehículo se queda sin conductor y un trabajo sin nadie se borra.
+        let f = get(&conn, future.id).unwrap();
+        assert_eq!(f.people.iter().map(|p| p.employee_id).collect::<Vec<_>>(), vec![ana]);
+        assert_eq!(f.vehicles[0].driver_id, None);
+        assert!(get(&conn, only_luis.id).is_err());
+        // Y no se le puede apuntar a uno nuevo después de irse.
+        assert!(create(&conn, job("Otro", "2026-12-28", "2026-12-28", vec![], vec![luis])).is_err());
+    }
+
+    #[test]
+    fn a_job_back_from_the_trash_cannot_clash_with_a_newer_one() {
+        let conn = open_in_memory().unwrap();
+        let ana = employees::create(&conn, employee("Ana")).unwrap().id;
+        let first = create(&conn, job("Feria", "2026-04-10", "2026-04-12", vec![], vec![ana])).unwrap();
+        create(&conn, job("Otro mes", "2026-06-01", "2026-06-01", vec![], vec![ana])).unwrap();
+        let t = delete(&conn, first.id).unwrap();
+        create(&conn, job("Otra", "2026-04-11", "2026-04-11", vec![], vec![ana])).unwrap();
+        let err = crate::trash::restore(&conn, t).unwrap_err();
+        assert!(err.to_string().contains("No se puede recuperar"), "{err}");
+        assert!(get(&conn, first.id).is_err(), "no se recupera a medias");
+        assert_eq!(crate::trash::list(&conn).unwrap().len(), 1);
     }
 }

@@ -94,10 +94,14 @@ installer (uploaded as an artifact). Pushing a tag `vX.Y.Z` also creates a GitHu
   with files must be added to the purge list in `lib.rs`. Restore only writes the columns present
   in the saved JSON, so a column added later must have a default. That's why multi-part records
   such as `special_jobs` keep their members as JSON columns rather than child tables.
-- **Who works where on a date:** regular `teams` (vehicle + driver + optional helper; a team with an
-  end date is a substitution that splits the overlapping regular teams) and `special_jobs` (any
-  people and vehicles for a date range, never touching regular teams). Use
-  `teams::of_vehicle_on`, which gives a special job priority over the regular team.
+- **Who works where on a date:** `teams` rows are either `fijo` (the usual team of a vehicle; a new
+  one closes the previous ones the day before) or `sustitucion` (a few dated days). A substitution
+  never modifies the fixed teams: it is resolved when reading, so on its dates its vehicle and the
+  people it takes leave their fixed team, and deleting or editing it needs no repair. Overlaps are
+  checked only within the same kind. `special_jobs` (any people and vehicles for a date range) work
+  the same way. Use `teams::people_on` / `teams::of_vehicle_on` (special job > substitution >
+  fixed), and `src/lib/teams.ts` in the UI, never the raw rows. Migration 010 has a Rust data step
+  (`db::data_fixes`) that joined the pieces an older version had cut.
 - **Odometer:** a reading with `reset = 1` starts a new count. Never compute distance as
   max − min. Use `odometer::km_between`, which adds up the gaps between consecutive readings and
   skips the jump at a reset.

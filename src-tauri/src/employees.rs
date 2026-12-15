@@ -254,13 +254,8 @@ pub fn list(conn: &Connection, include_inactive: bool) -> AppResult<Vec<Employee
         .into_iter()
         .map(|b| (b.employee_id, b.balance_cents))
         .collect();
-    let mut team_of: HashMap<i64, String> = HashMap::new();
-    for t in teams::on_date(conn, &today_iso)? {
-        team_of.insert(t.driver_id, t.plate.clone());
-        if let Some(h) = t.helper_id {
-            team_of.insert(h, t.plate.clone());
-        }
-    }
+    let team_of: HashMap<i64, String> =
+        teams::people_on(conn, &today_iso)?.into_iter().map(|(id, t)| (id, t.plate)).collect();
     let vacations: HashMap<i64, i64> = absences::vacation_summary(conn, now.year())?
         .into_iter()
         .map(|s| (s.employee_id, s.left))
@@ -364,6 +359,7 @@ pub fn set_active(conn: &Connection, id: i64, active: bool, date: Option<String>
             params![date, id],
         )?;
         teams::end_open_for(&tx, None, Some(id), &date)?;
+        crate::special_jobs::drop_retired(&tx, None, Some(id), &date)?;
     }
     tx.commit()?;
     get(conn, id)

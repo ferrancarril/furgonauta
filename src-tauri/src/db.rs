@@ -17,6 +17,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/007_trabajos_especiales_cuentakm_tacografo.sql"),
     include_str!("../migrations/008_calendario_laboral.sql"),
     include_str!("../migrations/009_tipos_de_ausencia.sql"),
+    include_str!("../migrations/010_sustituciones.sql"),
 ];
 
 pub fn schema_version() -> i64 {
@@ -73,8 +74,18 @@ fn migrate(conn: &Connection) -> AppResult<()> {
     for (index, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
         let tx = conn.unchecked_transaction()?;
         tx.execute_batch(sql)?;
+        data_fixes(&tx, index + 1)?;
         tx.pragma_update(None, "user_version", (index + 1) as i64)?;
         tx.commit()?;
+    }
+    Ok(())
+}
+
+/// Arreglos de datos que no se pueden hacer solo con SQL, justo después de la migración `version`
+/// y dentro de su misma transacción.
+fn data_fixes(conn: &Connection, version: usize) -> AppResult<()> {
+    if version == 10 {
+        crate::teams::repair_old_splits(conn)?;
     }
     Ok(())
 }
@@ -89,6 +100,42 @@ mod tests {
         assert_eq!(user_version(&conn).unwrap(), schema_version());
         // Volver a migrar no debe fallar ni repetir nada.
         migrate(&conn).unwrap();
+    }
+
+    #[test]
+    fn upgrading_joins_teams_that_a_substitution_had_split() {
+        let conn = Connection::open_in_memory().unwrap();
+        configure(&conn).unwrap();
+        // Datos de la versión 9: una sustitución partió el equipo de siempre en dos trozos.
+        for sql in &MIGRATIONS[..9] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 9).unwrap();
+        let v = crate::vehicles::create(&conn, crate::vehicles::tests::sample("1111AAA"), None).unwrap().id;
+        let [ana, marta] = ["Ana", "Marta"].map(|n| crate::employees::create(&conn, crate::employees::tests::sample(n)).unwrap().id);
+        conn.execute_batch(&format!(
+            "INSERT INTO teams (vehicle_id, driver_id, start_date, end_date) VALUES
+                ({v}, {ana}, '2026-01-01', '2026-08-09'),
+                ({v}, {marta}, '2026-08-10', '2026-08-20'),
+                ({v}, {ana}, '2026-08-21', NULL);"
+        ))
+        .unwrap();
+
+        migrate(&conn).unwrap();
+        let rows: Vec<(String, Option<String>, String)> = conn
+            .prepare("SELECT start_date, end_date, kind FROM teams ORDER BY start_date")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                ("2026-01-01".into(), None, "fijo".into()),
+                ("2026-08-10".into(), Some("2026-08-20".into()), "sustitucion".into()),
+            ]
+        );
     }
 
     #[test]

@@ -388,6 +388,7 @@ pub fn set_active(conn: &Connection, id: i64, active: bool, date: Option<String>
             params![date, id],
         )?;
         crate::teams::end_open_for(&tx, Some(id), None, &date)?;
+        crate::special_jobs::drop_retired(&tx, Some(id), None, &date)?;
     }
     tx.commit()?;
     get(conn, id)
@@ -459,6 +460,7 @@ pub mod tests {
                 start_date: "2026-01-01".into(),
                 end_date: None,
                 notes: None,
+                kind: None,
             },
         )
         .unwrap();
