@@ -10,6 +10,8 @@ import type {
   BackupStatus,
   CashBalance,
   CashHandoutInput,
+  Client,
+  ClientInput,
   CashMovementInput,
   DailyRow,
   Dashboard,
@@ -24,6 +26,12 @@ import type {
   FuelSummary,
   GestoriaPackage,
   HandoutPlan,
+  Invoice,
+  InvoiceInput,
+  InvoicePdf,
+  InvoiceTemplate,
+  Issuer,
+  IssuerInput,
   ImportPreview,
   ImportResult,
   LedgerEntry,
@@ -42,6 +50,7 @@ import type {
   SpecialJobInput,
   Team,
   TeamInput,
+  TemplateInput,
   Ticket,
   TicketInput,
   TrashItem,
@@ -65,7 +74,7 @@ export type CashKind = CashMovementInput["kind"];
 export type ExpenseCategory = Expense["category"];
 export type DocumentOwner = Document["ownerType"];
 
-export type ExportKind = "km" | "combustible" | "gastos" | "nominas" | "vehiculos" | "trabajadores" | "analisis" | "todo";
+export type ExportKind = "km" | "combustible" | "gastos" | "nominas" | "facturas" | "vehiculos" | "trabajadores" | "analisis" | "todo";
 export type ImportKind = "vehiculos" | "trabajadores" | "km" | "combustible" | "gastos";
 
 /** Id del elemento en la papelera, para poder deshacer un borrado. */
@@ -113,6 +122,31 @@ export const api = {
   cashHandoutPlan: (date: string) => invoke<HandoutPlan>("cash_handout_plan", { date }),
   giveCash: (input: CashHandoutInput) => invoke<number[]>("give_cash", { input }),
   deleteCashMovements: (ids: number[]) => invoke<void>("delete_cash_movements", { ids }),
+
+  listInvoiceIssuers: (includeInactive: boolean) => invoke<Issuer[]>("list_invoice_issuers", { includeInactive }),
+  createInvoiceIssuer: (input: IssuerInput) => invoke<Issuer>("create_invoice_issuer", { input }),
+  updateInvoiceIssuer: (id: number, input: IssuerInput) => invoke<Issuer>("update_invoice_issuer", { id, input }),
+  setInvoiceIssuerActive: (id: number, active: boolean) => invoke<Issuer>("set_invoice_issuer_active", { id, active }),
+  listInvoiceClients: (includeInactive: boolean) => invoke<Client[]>("list_invoice_clients", { includeInactive }),
+  createInvoiceClient: (input: ClientInput) => invoke<Client>("create_invoice_client", { input }),
+  updateInvoiceClient: (id: number, input: ClientInput) => invoke<Client>("update_invoice_client", { id, input }),
+  setInvoiceClientActive: (id: number, active: boolean) => invoke<Client>("set_invoice_client_active", { id, active }),
+  listInvoiceTemplates: () => invoke<InvoiceTemplate[]>("list_invoice_templates"),
+  createInvoiceTemplate: (input: TemplateInput) => invoke<InvoiceTemplate>("create_invoice_template", { input }),
+  updateInvoiceTemplate: (id: number, input: TemplateInput) =>
+    invoke<InvoiceTemplate>("update_invoice_template", { id, input }),
+  deleteInvoiceTemplate: (id: number) => invoke<TrashId>("delete_invoice_template", { id }),
+  listInvoices: (from: string, to: string) => invoke<Invoice[]>("list_invoices", { from, to }),
+  createInvoice: (input: InvoiceInput) => invoke<Invoice>("create_invoice", { input }),
+  updateInvoice: (id: number, input: InvoiceInput) => invoke<Invoice>("update_invoice", { id, input }),
+  deleteInvoice: (id: number) => invoke<TrashId>("delete_invoice", { id }),
+  issueInvoice: (id: number) => invoke<Invoice>("issue_invoice", { id }),
+  rectifyInvoice: (id: number) => invoke<Invoice>("rectify_invoice", { id }),
+  setInvoicePaid: (id: number, paidOn: string | null) => invoke<Invoice>("set_invoice_paid", { id, paidOn }),
+  invoiceFromTemplate: (templateId: number, date: string | null) =>
+    invoke<Invoice>("invoice_from_template", { templateId, date }),
+  invoicePdf: (id: number) => invoke<InvoicePdf>("invoice_pdf", { id }),
+  saveInvoicePdf: (id: number, path: string) => invoke<void>("save_invoice_pdf", { id, path }),
 
   listExpenses: (from: string, to: string) => invoke<Expense[]>("list_expenses", { from, to }),
   createExpense: (input: ExpenseInput) => invoke<Expense>("create_expense", { input }),

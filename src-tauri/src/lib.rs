@@ -14,7 +14,10 @@ mod expenses;
 mod exports;
 mod fuel;
 mod imports;
+mod invoice_pdf;
+mod invoices;
 mod odometer;
+mod pdf;
 mod seed;
 mod settings;
 mod special_jobs;
@@ -158,6 +161,28 @@ pub fn run() {
             commands::cash_handout_plan,
             commands::give_cash,
             commands::delete_cash_movements,
+            commands::list_invoice_issuers,
+            commands::create_invoice_issuer,
+            commands::update_invoice_issuer,
+            commands::set_invoice_issuer_active,
+            commands::list_invoice_clients,
+            commands::create_invoice_client,
+            commands::update_invoice_client,
+            commands::set_invoice_client_active,
+            commands::list_invoice_templates,
+            commands::create_invoice_template,
+            commands::update_invoice_template,
+            commands::delete_invoice_template,
+            commands::list_invoices,
+            commands::create_invoice,
+            commands::update_invoice,
+            commands::delete_invoice,
+            commands::issue_invoice,
+            commands::rectify_invoice,
+            commands::set_invoice_paid,
+            commands::invoice_from_template,
+            commands::invoice_pdf,
+            commands::save_invoice_pdf,
             commands::list_expenses,
             commands::create_expense,
             commands::update_expense,

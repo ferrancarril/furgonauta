@@ -18,6 +18,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/008_calendario_laboral.sql"),
     include_str!("../migrations/009_tipos_de_ausencia.sql"),
     include_str!("../migrations/010_sustituciones.sql"),
+    include_str!("../migrations/011_facturas.sql"),
 ];
 
 pub fn schema_version() -> i64 {

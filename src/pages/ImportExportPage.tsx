@@ -30,6 +30,7 @@ const EXPORTS: { value: ExportKind; label: string; usesPeriod: boolean }[] = [
   { value: "combustible", label: "Tickets de combustible", usesPeriod: true },
   { value: "km", label: "Kilometraje", usesPeriod: true },
   { value: "nominas", label: "Nóminas", usesPeriod: true },
+  { value: "facturas", label: "Facturas emitidas (libro para la gestoría)", usesPeriod: true },
   { value: "analisis", label: "Análisis de costes por mes y vehículo", usesPeriod: true },
   { value: "vehiculos", label: "Vehículos (ficha completa)", usesPeriod: false },
   { value: "trabajadores", label: "Trabajadores (ficha completa)", usesPeriod: false },

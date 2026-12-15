@@ -66,8 +66,8 @@ installer (uploaded as an artifact). Pushing a tag `vX.Y.Z` also creates a GitHu
 ### Backend (`src-tauri/src`)
 
 - **One module per domain** (`vehicles`, `odometer`, `employees`, `fuel`, `expenses`, `teams`,
-  `absences`, `documents`, `analytics`, `dashboard`, `backup`, `exports`, `imports`, `trash`,
-  `settings`). Each has plain functions taking `&rusqlite::Connection` and its own `#[cfg(test)]`
+  `absences`, `documents`, `invoices`, `analytics`, `dashboard`, `backup`, `exports`, `imports`,
+  `trash`, `settings`). Each has plain functions taking `&rusqlite::Connection` and its own `#[cfg(test)]`
   tests against `db::open_in_memory()`. Test fixtures such as `vehicles::tests::sample` and
   `employees::tests::sample` are reused across modules.
 - **`commands.rs`** is a thin `#[tauri::command(async)]` layer: lock `AppState.db` (one
@@ -118,6 +118,13 @@ installer (uploaded as an artifact). Pushing a tag `vX.Y.Z` also creates a GitHu
   published calendar; the test `usual_holidays_match_what_was_published` holds those dates. When a new
   year is published (autumn), add it to both. Legal leave reasons and their days live in
   `src/lib/leave.ts` (Estatuto de los Trabajadores, art. 37).
+- **Invoices** (`invoices`): issuers (the owner as autónomo, his company…), clients, templates and
+  invoices. A draft has no number; issuing gives the next number of the issuer's series in date order and
+  stores a snapshot of issuer and client data. SQL triggers forbid changing (except `paid_on`) or deleting
+  an issued invoice: mistakes are fixed with a corrective invoice (`rectify_invoice`) in its own series.
+  Rates are in hundredths of a percent (`vat_bp`, `irpf_bp`: 2100 = 21 %); the totals maths is mirrored
+  in `src/lib/invoices.ts`. The PDF is written by `pdf.rs` (no dependencies: the standard Helvetica
+  fonts, WinAnsi text) with the layout in `invoice_pdf.rs`. Verifactu is not implemented yet.
 - **Files** (ticket and expense photos, archived documents) live under `adjuntos/{tickets,gastos,documentos}`
   in the data folder, referenced by file name in the DB. Backup zips use `/` paths so they restore on
   any OS.

@@ -230,6 +230,58 @@ amountCents: number,
  */
 lastDate: string | null, people: Array<HandoutPerson>, };
 
+export type InvoiceLine = { description: string, 
+/**
+ * Cantidad en centésimas (100 = 1).
+ */
+quantityCentis: number, unitPriceCents: number, };
+
+export type Totals = { baseCents: number, vatCents: number, 
+/**
+ * Retención de IRPF (se resta del total).
+ */
+irpfCents: number, totalCents: number, };
+
+export type IssuerInput = { name: string, taxId: string | null, address: string | null, phone: string | null, email: string | null, iban: string | null, series: string, nextNumber: number, rectSeries: string, nextRectNumber: number, vatBp: number, irpfBp: number, color: "azul" | "verde" | "granate" | "naranja" | "gris" | "morado", footer: string | null, };
+
+export type Issuer = { id: number, name: string, taxId: string | null, address: string | null, phone: string | null, email: string | null, iban: string | null, series: string, nextNumber: number, rectSeries: string, nextRectNumber: number, vatBp: number, irpfBp: number, color: "azul" | "verde" | "granate" | "naranja" | "gris" | "morado", footer: string | null, active: boolean, 
+/**
+ * Facturas emitidas (con alguna no se pueden cambiar las series hacia atrás).
+ */
+issued: number, };
+
+export type ClientInput = { name: string, taxId: string | null, address: string | null, email: string | null, notes: string | null, };
+
+export type Client = { id: number, name: string, taxId: string | null, address: string | null, email: string | null, notes: string | null, active: boolean, };
+
+export type TemplateInput = { name: string, issuerId: number, clientId: number | null, lines: Array<InvoiceLine>, vatBp: number, irpfBp: number, notes: string | null, };
+
+export type InvoiceTemplate = { id: number, name: string, issuerId: number, issuerName: string, color: "azul" | "verde" | "granate" | "naranja" | "gris" | "morado", clientId: number | null, clientName: string | null, lines: Array<InvoiceLine>, vatBp: number, irpfBp: number, notes: string | null, 
+/**
+ * Última factura hecha con este emisor y cliente: fecha y total.
+ */
+lastDate: string | null, lastTotalCents: number | null, };
+
+export type Party = { name: string, taxId: string | null, address: string | null, phone: string | null, email: string | null, iban: string | null, footer: string | null, color: string | null, };
+
+export type InvoiceInput = { issuerId: number, clientId: number, issueDate: string, dueDate?: string | null, lines: Array<InvoiceLine>, vatBp: number, irpfBp: number, notes?: string | null, rectifyReason?: string | null, };
+
+export type Invoice = { id: number, issuerId: number, clientId: number, status: "borrador" | "emitida", number: string | null, issueDate: string, dueDate: string | null, lines: Array<InvoiceLine>, vatBp: number, irpfBp: number, baseCents: number, vatCents: number, irpfCents: number, totalCents: number, notes: string | null, rectifiesId: number | null, rectifiesNumber: string | null, rectifiesDate: string | null, rectifyReason: string | null, 
+/**
+ * Los datos que salen en la factura: los guardados al emitirla o, en un borrador, los de ahora.
+ */
+issuer: Party, client: Party, issuedAt: string | null, paidOn: string | null, 
+/**
+ * Número de las rectificativas emitidas de esta factura.
+ */
+rectifiedBy: Array<string>, };
+
+export type InvoicePdf = { mime: string, dataBase64: string, 
+/**
+ * Nombre propuesto al guardarlo.
+ */
+fileName: string, };
+
 export type ExpenseInput = { expenseDate: string, category: "mantenimiento" | "reparacion" | "neumaticos" | "itv" | "tacografo" | "adblue" | "peajes" | "parking" | "lavado" | "multas" | "seguros" | "impuestos" | "alquiler_vehiculos" | "danos" | "dietas" | "formacion" | "telefonia" | "suministros" | "alquiler_local" | "gestoria" | "bancos" | "material" | "otros", vehicleId: number | null, employeeId: number | null, 
 /**
  * Negativo para una devolución o abono.

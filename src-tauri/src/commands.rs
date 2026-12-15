@@ -20,6 +20,9 @@ use crate::error::{AppError, AppResult};
 use crate::expenses::{self, Expense, ExpenseInput};
 use crate::exports::{self, GestoriaPackage};
 use crate::imports::{self, ImportPreview, ImportResult};
+use crate::invoices::{
+    self, Client, ClientInput, Invoice, InvoiceInput, InvoicePdf, InvoiceTemplate, Issuer, IssuerInput, TemplateInput,
+};
 use crate::fuel::{
     self, CashBalance, CashHandoutInput, CashMovementInput, FuelSummary, HandoutPlan, LedgerEntry, Ticket, TicketInput,
 };
@@ -496,7 +499,7 @@ pub fn document_path(state: State<AppState>, id: i64) -> AppResult<String> {
 
 // --- Importar y exportar --------------------------------------------------
 
-/// Exporta a Excel (`kind`: km, combustible, gastos, nominas, vehiculos, trabajadores, analisis, todo).
+/// Exporta a Excel (`kind`: km, combustible, gastos, nominas, facturas, vehiculos, trabajadores, analisis, todo).
 #[tauri::command(async)]
 pub fn export_excel(state: State<AppState>, kind: String, from: String, to: String, path: String) -> AppResult<()> {
     exports::export_excel(&*db(&state)?, &kind, &from, &to, Path::new(&path))
@@ -533,4 +536,116 @@ pub fn import_commit(state: State<AppState>, kind: String, path: String) -> AppR
 #[tauri::command(async)]
 pub fn get_analytics(state: State<AppState>, from_month: String, to_month: String) -> AppResult<Analytics> {
     analytics::build(&*db(&state)?, &from_month, &to_month)
+}
+
+// --- Facturas -------------------------------------------------------------
+
+#[tauri::command(async)]
+pub fn list_invoice_issuers(state: State<AppState>, include_inactive: bool) -> AppResult<Vec<Issuer>> {
+    invoices::list_issuers(&*db(&state)?, include_inactive)
+}
+
+#[tauri::command(async)]
+pub fn create_invoice_issuer(state: State<AppState>, input: IssuerInput) -> AppResult<Issuer> {
+    invoices::create_issuer(&*db(&state)?, input)
+}
+
+#[tauri::command(async)]
+pub fn update_invoice_issuer(state: State<AppState>, id: i64, input: IssuerInput) -> AppResult<Issuer> {
+    invoices::update_issuer(&*db(&state)?, id, input)
+}
+
+#[tauri::command(async)]
+pub fn set_invoice_issuer_active(state: State<AppState>, id: i64, active: bool) -> AppResult<Issuer> {
+    invoices::set_issuer_active(&*db(&state)?, id, active)
+}
+
+#[tauri::command(async)]
+pub fn list_invoice_clients(state: State<AppState>, include_inactive: bool) -> AppResult<Vec<Client>> {
+    invoices::list_clients(&*db(&state)?, include_inactive)
+}
+
+#[tauri::command(async)]
+pub fn create_invoice_client(state: State<AppState>, input: ClientInput) -> AppResult<Client> {
+    invoices::create_client(&*db(&state)?, input)
+}
+
+#[tauri::command(async)]
+pub fn update_invoice_client(state: State<AppState>, id: i64, input: ClientInput) -> AppResult<Client> {
+    invoices::update_client(&*db(&state)?, id, input)
+}
+
+#[tauri::command(async)]
+pub fn set_invoice_client_active(state: State<AppState>, id: i64, active: bool) -> AppResult<Client> {
+    invoices::set_client_active(&*db(&state)?, id, active)
+}
+
+#[tauri::command(async)]
+pub fn list_invoice_templates(state: State<AppState>) -> AppResult<Vec<InvoiceTemplate>> {
+    invoices::list_templates(&*db(&state)?)
+}
+
+#[tauri::command(async)]
+pub fn create_invoice_template(state: State<AppState>, input: TemplateInput) -> AppResult<InvoiceTemplate> {
+    invoices::create_template(&*db(&state)?, input)
+}
+
+#[tauri::command(async)]
+pub fn update_invoice_template(state: State<AppState>, id: i64, input: TemplateInput) -> AppResult<InvoiceTemplate> {
+    invoices::update_template(&*db(&state)?, id, input)
+}
+
+#[tauri::command(async)]
+pub fn delete_invoice_template(state: State<AppState>, id: i64) -> AppResult<i64> {
+    invoices::delete_template(&*db(&state)?, id)
+}
+
+#[tauri::command(async)]
+pub fn list_invoices(state: State<AppState>, from: String, to: String) -> AppResult<Vec<Invoice>> {
+    invoices::list_invoices(&*db(&state)?, &from, &to)
+}
+
+#[tauri::command(async)]
+pub fn create_invoice(state: State<AppState>, input: InvoiceInput) -> AppResult<Invoice> {
+    invoices::create_invoice(&*db(&state)?, input)
+}
+
+#[tauri::command(async)]
+pub fn update_invoice(state: State<AppState>, id: i64, input: InvoiceInput) -> AppResult<Invoice> {
+    invoices::update_invoice(&*db(&state)?, id, input)
+}
+
+#[tauri::command(async)]
+pub fn delete_invoice(state: State<AppState>, id: i64) -> AppResult<i64> {
+    invoices::delete_invoice(&*db(&state)?, id)
+}
+
+#[tauri::command(async)]
+pub fn issue_invoice(state: State<AppState>, id: i64) -> AppResult<Invoice> {
+    invoices::issue_invoice(&*db(&state)?, id)
+}
+
+#[tauri::command(async)]
+pub fn rectify_invoice(state: State<AppState>, id: i64) -> AppResult<Invoice> {
+    invoices::rectify_invoice(&*db(&state)?, id)
+}
+
+#[tauri::command(async)]
+pub fn set_invoice_paid(state: State<AppState>, id: i64, paid_on: Option<String>) -> AppResult<Invoice> {
+    invoices::set_paid(&*db(&state)?, id, paid_on)
+}
+
+#[tauri::command(async)]
+pub fn invoice_from_template(state: State<AppState>, template_id: i64, date: Option<String>) -> AppResult<Invoice> {
+    invoices::invoice_from_template(&*db(&state)?, template_id, date)
+}
+
+#[tauri::command(async)]
+pub fn invoice_pdf(state: State<AppState>, id: i64) -> AppResult<InvoicePdf> {
+    invoices::pdf(&*db(&state)?, id)
+}
+
+#[tauri::command(async)]
+pub fn save_invoice_pdf(state: State<AppState>, id: i64, path: String) -> AppResult<()> {
+    invoices::save_pdf(&*db(&state)?, id, Path::new(&path))
 }

@@ -21,6 +21,8 @@ const TABLES: &[&str] = &[
     "documents",
     "special_jobs",
     "holidays",
+    "invoices",
+    "invoice_templates",
 ];
 
 /// Días que se guardan los elementos borrados antes de eliminarlos del todo.

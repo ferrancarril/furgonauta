@@ -6,6 +6,7 @@ import {
   IconChartBar,
   IconCircleCheck,
   IconFileDescription,
+  IconFileEuro,
   IconFileSpreadsheet,
   IconFlask,
   IconGasStation,
@@ -31,11 +32,12 @@ import EmployeesPage from "./pages/EmployeesPage";
 import ExpensesPage from "./pages/ExpensesPage";
 import FuelPage from "./pages/FuelPage";
 import ImportExportPage from "./pages/ImportExportPage";
+import InvoicesPage from "./pages/InvoicesPage";
 import TeamsPage from "./pages/TeamsPage";
 import VehiclesPage from "./pages/VehiclesPage";
 
 export type Page =
-  | "inicio" | "km" | "combustible" | "gastos" | "analisis"
+  | "inicio" | "km" | "combustible" | "gastos" | "facturas" | "analisis"
   | "vehiculos" | "trabajadores" | "equipos" | "vacaciones" | "documentos"
   | "importar" | "copias";
 
@@ -52,6 +54,7 @@ const SECTIONS: { title: string | null; items: NavItem[] }[] = [
       { id: "km", label: "Kilometraje diario", icon: IconGauge },
       { id: "combustible", label: "Combustible", icon: IconGasStation },
       { id: "gastos", label: "Gastos", icon: IconReceipt2 },
+      { id: "facturas", label: "Facturas", icon: IconFileEuro },
       { id: "analisis", label: "Análisis", icon: IconChartBar },
     ],
   },
@@ -181,6 +184,7 @@ export default function App() {
         {page === "km" && <DailyKmPage />}
         {page === "combustible" && <FuelPage />}
         {page === "gastos" && <ExpensesPage intent={intent} />}
+        {page === "facturas" && <InvoicesPage />}
         {page === "analisis" && <AnalyticsPage />}
         {page === "vehiculos" && <VehiclesPage intent={intent} onNavigate={go} />}
         {page === "trabajadores" && <EmployeesPage intent={intent} onNavigate={go} />}

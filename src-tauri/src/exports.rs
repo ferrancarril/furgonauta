@@ -16,6 +16,7 @@ use crate::employees;
 use crate::error::{AppError, AppResult};
 use crate::expenses;
 use crate::fuel;
+use crate::invoices;
 use crate::util::parse_date;
 use crate::vehicles;
 
@@ -410,6 +411,49 @@ fn analytics_sheets(conn: &Connection, from: &str, to: &str) -> AppResult<Vec<Sh
     Ok(vec![months, vehicles])
 }
 
+/// Libro de facturas emitidas, para la gestoría.
+fn invoices_sheet(conn: &Connection, from: &str, to: &str) -> AppResult<Sheet> {
+    let issued: Vec<_> = invoices::list_invoices(conn, from, to)?.into_iter().filter(|f| f.status == "emitida").rev().collect();
+    Ok(Sheet {
+        name: "Facturas emitidas".into(),
+        columns: vec![
+            ("Fecha", 12.0),
+            ("Número", 12.0),
+            ("Emisor", 28.0),
+            ("Cliente", 28.0),
+            ("NIF/CIF cliente", 14.0),
+            ("Base", 13.0),
+            ("% IVA", 8.0),
+            ("IVA", 12.0),
+            ("% IRPF", 8.0),
+            ("Retención", 12.0),
+            ("Total", 13.0),
+            ("Rectifica a", 12.0),
+            ("Cobrada", 12.0),
+        ],
+        rows: issued
+            .iter()
+            .map(|f| {
+                vec![
+                    Cell::Date(f.issue_date.clone()),
+                    Cell::Text(f.number.clone().unwrap_or_default()),
+                    Cell::Text(f.issuer.name.clone()),
+                    Cell::Text(f.client.name.clone()),
+                    f.client.tax_id.clone().map(Cell::Text).unwrap_or(Cell::Empty),
+                    Cell::Money(f.base_cents),
+                    Cell::Decimal(f.vat_bp as f64 / 100.0),
+                    Cell::Money(f.vat_cents),
+                    Cell::Decimal(f.irpf_bp as f64 / 100.0),
+                    Cell::Money(f.irpf_cents),
+                    Cell::Money(f.total_cents),
+                    f.rectifies_number.clone().map(Cell::Text).unwrap_or(Cell::Empty),
+                    opt_date(&f.paid_on),
+                ]
+            })
+            .collect(),
+    })
+}
+
 /// Exporta a Excel lo indicado (`kind`) en el periodo [from, to] (fechas ISO).
 pub fn export_excel(conn: &Connection, kind: &str, from: &str, to: &str, path: &Path) -> AppResult<()> {
     parse_date(from, "desde")?;
@@ -425,6 +469,7 @@ pub fn export_excel(conn: &Connection, kind: &str, from: &str, to: &str, path: &
         "vehiculos" => vec![vehicles_sheet(conn)?],
         "trabajadores" => vec![employees_sheet(conn)?],
         "analisis" => analytics_sheets(conn, from, to)?,
+        "facturas" => vec![invoices_sheet(conn, from, to)?],
         "todo" => {
             let items = expenses::list(conn, from, to)?;
             let mut all = vec![
@@ -434,6 +479,7 @@ pub fn export_excel(conn: &Connection, kind: &str, from: &str, to: &str, path: &
                 ticket_sheet(&fuel::list_tickets(conn, from, to)?),
                 expense_sheet("Gastos", &items.iter().collect::<Vec<_>>()),
                 payroll_sheet(conn, from, to)?,
+                invoices_sheet(conn, from, to)?,
             ];
             all.extend(analytics_sheets(conn, from, to)?);
             all

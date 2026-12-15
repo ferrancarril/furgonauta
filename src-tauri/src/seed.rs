@@ -317,6 +317,89 @@ pub fn seed_if_empty(conn: &Connection) -> AppResult<()> {
         },
     )?;
 
+    // --- Facturas: el jefe como autónomo y su sociedad facturan cada mes a un cliente ---------
+    {
+        use crate::invoices::{self as inv, ClientInput, InvoiceLine, IssuerInput, TemplateInput};
+        let issuer = |name: &str, tax_id: &str, irpf_bp: i64, series: &str, color: &str, iban: &str, footer: Option<&str>| IssuerInput {
+            name: name.into(),
+            tax_id: Some(tax_id.into()),
+            address: Some("Polígono Industrial El Pino, nave 12\n41016 Sevilla".into()),
+            phone: Some("600 000 000".into()),
+            email: None,
+            iban: Some(iban.into()),
+            series: series.into(),
+            next_number: 7,
+            rect_series: format!("R{series}"),
+            next_rect_number: 1,
+            vat_bp: 2100,
+            irpf_bp,
+            color: color.into(),
+            footer: footer.map(String::from),
+        };
+        let me = inv::create_issuer(tx, issuer("Luis Ejemplo Pérez", "12345678Z", 100, "", "azul", "ES00 0000 0000 0000 0000 0001", None))?;
+        let company = inv::create_issuer(
+            tx,
+            issuer(
+                "Transportes Demo S.L.U.",
+                "B00000000",
+                0,
+                "A-",
+                "verde",
+                "ES00 0000 0000 0000 0000 0002",
+                Some("Inscrita en el Registro Mercantil de Sevilla. Datos inventados para la demostración."),
+            ),
+        )?;
+        let client = inv::create_client(
+            tx,
+            ClientInput {
+                name: "Grandes Almacenes Demo S.A.".into(),
+                tax_id: Some("A00000000".into()),
+                address: Some("Avenida del Ejemplo 1\n41001 Sevilla".into()),
+                email: Some("proveedores@ejemplo.invalid".into()),
+                notes: None,
+            },
+        )?;
+        inv::create_client(
+            tx,
+            ClientInput {
+                name: "Muebles del Sur S.L.".into(),
+                tax_id: Some("B11111111".into()),
+                address: Some("Calle Inventada 5\n41700 Dos Hermanas".into()),
+                email: None,
+                notes: None,
+            },
+        )?;
+        let template = |name: &str, issuer_id: i64, concept: &str, cents: i64, irpf_bp: i64| TemplateInput {
+            name: name.into(),
+            issuer_id,
+            client_id: Some(client.id),
+            lines: vec![InvoiceLine { description: concept.into(), quantity_centis: 100, unit_price_cents: cents }],
+            vat_bp: 2100,
+            irpf_bp,
+            notes: None,
+        };
+        let t_me = inv::create_template(
+            tx,
+            template("Mensual · Luis → Grandes Almacenes", me.id, "Servicios de transporte y montaje de {mes}", 355_000, 100),
+        )?;
+        let t_company = inv::create_template(
+            tx,
+            template("Mensual · S.L.U. → Grandes Almacenes", company.id, "Repartos de muebles y electrodomésticos de {mes}", 8_526_640, 0),
+        )?;
+        // Las tres últimas facturas de cada mes, emitidas; la última, sin cobrar.
+        let first_of_month = now.with_day(1).expect("día 1");
+        for back in (1..=3).rev() {
+            let month_end = first_of_month - Months::new(back - 1) - Duration::days(1);
+            for t in [&t_me, &t_company] {
+                let f = inv::invoice_from_template(tx, t.id, Some(iso(month_end)))?;
+                let f = inv::issue_invoice(tx, f.id)?;
+                if back > 1 {
+                    inv::set_paid(tx, f.id, Some(iso(month_end + Duration::days(20))))?;
+                }
+            }
+        }
+    }
+
     // --- Combustible: 50 € en mano, ticket y devolución del cambio --------------------------
     let bulk = crate::util::Atomic::begin(conn)?;
     let stations = ["Repsol Getafe", "Cepsa Leganés", "BP Fuenlabrada", "Galp Alcorcón"];

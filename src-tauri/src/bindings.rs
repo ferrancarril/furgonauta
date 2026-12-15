@@ -28,6 +28,10 @@ mod tests {
     use crate::special_jobs::{JobPerson, JobVehicle, JobVehicleInput, SpecialJob, SpecialJobInput};
     use crate::calendar::{DayCount, Holiday, HolidayInput, HolidayPlace, HolidayProposal, ProposedHoliday, WorkSettings};
     use crate::trash::TrashItem;
+    use crate::invoices::{
+        Client, ClientInput, Invoice, InvoiceInput, InvoiceLine, InvoicePdf, InvoiceTemplate, Issuer, IssuerInput, Party,
+        TemplateInput, Totals,
+    };
     use crate::vehicles::{Vehicle, VehicleInput, VehicleListItem};
 
     macro_rules! decls {
@@ -42,6 +46,8 @@ mod tests {
             EmployeeInput, Employee, EmployeeListItem, PayrollRow, PayrollEntry,
             TicketInput, Ticket, Photo, CashMovementInput, CashBalance, LedgerEntry, VehicleFuel, FuelSummary,
             CashHandoutInput, HandoutPerson, HandoutPlan,
+            InvoiceLine, Totals, IssuerInput, Issuer, ClientInput, Client, TemplateInput, InvoiceTemplate, Party,
+            InvoiceInput, Invoice, InvoicePdf,
             ExpenseInput, Expense, TeamInput, Team, AbsenceInput, Absence, VacationSummary,
             MonthStat, VehicleStat, CategoryStat, EmployeeStat, Analytics, TrashItem,
             BackupStatus, LocalCopy, ExportResult,
