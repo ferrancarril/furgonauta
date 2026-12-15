@@ -35,6 +35,7 @@ import dayjs from "dayjs";
 import { api, errorMessage, type CashBalance, type CashKind, type FuelSummary, type Ticket } from "../api";
 import CashLedger from "../components/CashLedger";
 import CashMovementForm from "../components/CashMovementForm";
+import QuickCash from "../components/QuickCash";
 import TicketForm, { type Option, type TicketDefaults } from "../components/TicketForm";
 import AttachmentViewer from "../components/AttachmentViewer";
 import MonthNav from "../components/MonthNav";
@@ -85,6 +86,7 @@ export default function FuelPage() {
   const [ticketModal, setTicketModal] = useState<TicketModal | null>(null);
   const [cashModal, setCashModal] = useState<{ employeeId?: number; kind: CashKind } | null>(null);
   const [ledgerFor, setLedgerFor] = useState<CashBalance | null>(null);
+  const [quickCash, setQuickCash] = useState(false);
   const [photoFor, setPhotoFor] = useState<Ticket | null>(null);
 
   const { from, to } = monthRange(month);
@@ -156,7 +158,7 @@ export default function FuelPage() {
         </div>
         <Group gap="xs">
           <MonthNav month={month} onChange={setMonth} />
-          <Button variant="light" leftSection={<IconCash size={18} />} onClick={() => setCashModal({ kind: "entrega" })}>
+          <Button variant="light" leftSection={<IconCash size={18} />} onClick={() => setQuickCash(true)}>
             Entregar dinero
           </Button>
           <Button leftSection={<IconPlus size={18} />} onClick={() => openNewTicket()}>
@@ -501,6 +503,24 @@ export default function FuelPage() {
             onSaved={() => {
               notifications.show({ color: "teal", message: "Movimiento guardado" });
               setCashModal(null);
+              load();
+            }}
+          />
+        )}
+      </Modal>
+
+      <Modal
+        opened={quickCash}
+        onClose={() => setQuickCash(false)}
+        size="xl"
+        title={<Text fw={600} size="lg">Entregar dinero</Text>}
+      >
+        {quickCash && (
+          <QuickCash
+            onCancel={() => setQuickCash(false)}
+            onDone={() => {
+              setQuickCash(false);
+              setTab("efectivo");
               load();
             }}
           />

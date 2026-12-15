@@ -20,7 +20,8 @@ mod tests {
     use crate::employees::{Employee, EmployeeInput, EmployeeListItem, PayrollEntry, PayrollRow};
     use crate::expenses::{Expense, ExpenseInput};
     use crate::fuel::{
-        CashBalance, CashMovementInput, FuelSummary, LedgerEntry, Ticket, TicketInput, VehicleFuel,
+        CashBalance, CashHandoutInput, CashMovementInput, FuelSummary, HandoutPerson, HandoutPlan, LedgerEntry, Ticket,
+        TicketInput, VehicleFuel,
     };
     use crate::odometer::{DailyRow, Reading, ReadingEntry};
     use crate::teams::{Team, TeamInput};
@@ -40,6 +41,7 @@ mod tests {
             VehicleInput, Vehicle, VehicleListItem, DailyRow, ReadingEntry, Reading,
             EmployeeInput, Employee, EmployeeListItem, PayrollRow, PayrollEntry,
             TicketInput, Ticket, Photo, CashMovementInput, CashBalance, LedgerEntry, VehicleFuel, FuelSummary,
+            CashHandoutInput, HandoutPerson, HandoutPlan,
             ExpenseInput, Expense, TeamInput, Team, AbsenceInput, Absence, VacationSummary,
             MonthStat, VehicleStat, CategoryStat, EmployeeStat, Analytics, TrashItem,
             BackupStatus, LocalCopy, ExportResult,

@@ -191,6 +191,45 @@ otherCents: number, litersCentis: number,
  */
 avgCentsPerLiter: number | null, withoutInvoice: number, byVehicle: Array<VehicleFuel>, };
 
+export type CashHandoutInput = { employeeIds: Array<number>, movementDate: string, amountCents: number, notes: string | null, };
+
+export type HandoutPerson = { employeeId: number, name: string, role: "conductor" | "ayudante" | "oficina" | "otro", 
+/**
+ * Dónde trabaja ese día: matrícula del equipo o «nombre» del trabajo especial.
+ */
+workingIn: string | null, 
+/**
+ * Tipo de ausencia si ese día no viene (vacaciones, baja…).
+ */
+absent: string | null, 
+/**
+ * Ese día no le toca trabajar (festivo o día libre).
+ */
+dayOff: boolean, 
+/**
+ * Lo que ya se le ha entregado ese mismo día.
+ */
+givenCents: number, 
+/**
+ * Lo que tiene pendiente de justificar ahora mismo.
+ */
+balanceCents: number, 
+/**
+ * Se marca de entrada: le dieron la última vez (o conduce ese día, si nunca se ha dado) y
+ * ese día trabaja, no está ausente y todavía no ha recibido nada.
+ */
+suggested: boolean, };
+
+export type HandoutPlan = { date: string, 
+/**
+ * El importe de la última entrega, para no tener que escribirlo cada día.
+ */
+amountCents: number, 
+/**
+ * Día de la última entrega anterior (de ahí salen los marcados).
+ */
+lastDate: string | null, people: Array<HandoutPerson>, };
+
 export type ExpenseInput = { expenseDate: string, category: "mantenimiento" | "reparacion" | "neumaticos" | "itv" | "tacografo" | "adblue" | "peajes" | "parking" | "lavado" | "multas" | "seguros" | "impuestos" | "alquiler_vehiculos" | "danos" | "dietas" | "formacion" | "telefonia" | "suministros" | "alquiler_local" | "gestoria" | "bancos" | "material" | "otros", vehicleId: number | null, employeeId: number | null, 
 /**
  * Negativo para una devolución o abono.

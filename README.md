@@ -13,7 +13,7 @@ cada vehículo y si cada ruta sale rentable.
 | Vehículos: renting/leasing/propio, combustible, bastidor, MMA, compra y financiación (letra y última cuota), seguro, ITV y tacógrafo (solo si lo lleva) | ✅ |
 | Kilometraje diario (validación, km/mes, ritmo frente a km contratados, reinicio del cuentakilómetros con doble confirmación) | ✅ |
 | Panel de inicio con avisos pulsables (vencimientos, documentos, copias, nóminas sin apuntar, equipos incompletos) y bienvenida la primera vez | ✅ |
-| Combustible: tickets con foto/PDF pagados en efectivo (del dinero entregado a un trabajador), con tarjeta o por el jefe; consumo por vehículo | ✅ |
+| Combustible: tickets con foto/PDF pagados en efectivo (del dinero entregado a un trabajador), con tarjeta o por el jefe; consumo por vehículo; entrega rápida del mismo importe a varios trabajadores con un clic | ✅ |
 | Gastos generales con factura adjunta, devoluciones y abonos, y gastos pagados con el efectivo de un trabajador; las multas sugieren el conductor de ese día | ✅ |
 | Trabajadores: contrato, coste, carnets con avisos, CAP y tarjeta de tacógrafo solo para conductores de camión, nóminas mensuales | ✅ |
 | Equipos (vehículo + conductor + ayudante, con historial y sustituciones de unos días) y trabajos especiales (grupos distintos o varios equipos juntos unos días) | ✅ |

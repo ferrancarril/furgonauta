@@ -20,7 +20,9 @@ use crate::error::{AppError, AppResult};
 use crate::expenses::{self, Expense, ExpenseInput};
 use crate::exports::{self, GestoriaPackage};
 use crate::imports::{self, ImportPreview, ImportResult};
-use crate::fuel::{self, CashBalance, CashMovementInput, FuelSummary, LedgerEntry, Ticket, TicketInput};
+use crate::fuel::{
+    self, CashBalance, CashHandoutInput, CashMovementInput, FuelSummary, HandoutPlan, LedgerEntry, Ticket, TicketInput,
+};
 use crate::special_jobs::{self, SpecialJob, SpecialJobInput};
 use crate::teams::{self, Team, TeamInput};
 use crate::trash::{self, TrashItem};
@@ -210,6 +212,21 @@ pub fn create_cash_movement(state: State<AppState>, input: CashMovementInput) ->
 #[tauri::command(async)]
 pub fn delete_cash_movement(state: State<AppState>, id: i64) -> AppResult<i64> {
     fuel::delete_cash_movement(&*db(&state)?, id)
+}
+
+#[tauri::command(async)]
+pub fn cash_handout_plan(state: State<AppState>, date: String) -> AppResult<HandoutPlan> {
+    fuel::handout_plan(&*db(&state)?, &date)
+}
+
+#[tauri::command(async)]
+pub fn give_cash(state: State<AppState>, input: CashHandoutInput) -> AppResult<Vec<i64>> {
+    fuel::give_cash(&*db(&state)?, input)
+}
+
+#[tauri::command(async)]
+pub fn delete_cash_movements(state: State<AppState>, ids: Vec<i64>) -> AppResult<()> {
+    fuel::delete_cash_movements(&*db(&state)?, &ids)
 }
 
 // --- Gastos ---------------------------------------------------------------

@@ -1,5 +1,6 @@
 //! Combustible: tickets de gasolinera y efectivo entregado a los trabajadores para repostar.
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use chrono::NaiveDate;
@@ -282,6 +283,180 @@ pub fn delete_cash_movement(conn: &Connection, id: i64) -> AppResult<i64> {
     let what = if kind == "entrega" { "Entrega de efectivo" } else { "Devolución de efectivo" };
     let summary = format!("{what} · {name} · {} · {}", fmt_date(&date), fmt_euros(amount));
     crate::trash::delete(conn, "cash_movements", id, &summary)
+}
+
+// ---------------------------------------------------------------------------
+// Entrega rápida: el mismo importe a varios trabajadores de una vez
+// ---------------------------------------------------------------------------
+
+/// Importe propuesto si todavía no se ha entregado nunca dinero.
+const DEFAULT_HANDOUT_CENTS: i64 = 5_000;
+
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CashHandoutInput {
+    pub employee_ids: Vec<i64>,
+    pub movement_date: String,
+    pub amount_cents: i64,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HandoutPerson {
+    pub employee_id: i64,
+    pub name: String,
+    #[ts(type = "\"conductor\" | \"ayudante\" | \"oficina\" | \"otro\"")]
+    pub role: String,
+    /// Dónde trabaja ese día: matrícula del equipo o «nombre» del trabajo especial.
+    pub working_in: Option<String>,
+    /// Tipo de ausencia si ese día no viene (vacaciones, baja…).
+    #[ts(type = "string | null")]
+    pub absent: Option<String>,
+    /// Ese día no le toca trabajar (festivo o día libre).
+    pub day_off: bool,
+    /// Lo que ya se le ha entregado ese mismo día.
+    pub given_cents: i64,
+    /// Lo que tiene pendiente de justificar ahora mismo.
+    pub balance_cents: i64,
+    /// Se marca de entrada: le dieron la última vez (o conduce ese día, si nunca se ha dado) y
+    /// ese día trabaja, no está ausente y todavía no ha recibido nada.
+    pub suggested: bool,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HandoutPlan {
+    pub date: String,
+    /// El importe de la última entrega, para no tener que escribirlo cada día.
+    pub amount_cents: i64,
+    /// Día de la última entrega anterior (de ahí salen los marcados).
+    pub last_date: Option<String>,
+    pub people: Vec<HandoutPerson>,
+}
+
+/// Lo que hace falta para la entrega rápida de un día: quién trabaja, quién falta, a quién se le
+/// dio la última vez y cuánto.
+pub fn handout_plan(conn: &Connection, date: &str) -> AppResult<HandoutPlan> {
+    let day = parse_date(date, "fecha")?;
+    let amount_cents: i64 = conn
+        .query_row(
+            "SELECT amount_cents FROM cash_movements WHERE kind = 'entrega' \
+             ORDER BY movement_date DESC, id DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(DEFAULT_HANDOUT_CENTS);
+    let last_date: Option<String> = conn.query_row(
+        "SELECT MAX(movement_date) FROM cash_movements WHERE kind = 'entrega' AND movement_date < ?1",
+        [date],
+        |r| r.get(0),
+    )?;
+    let ids_on = |d: &str| -> AppResult<HashMap<i64, i64>> {
+        let mut stmt = conn.prepare(
+            "SELECT employee_id, SUM(amount_cents) FROM cash_movements \
+             WHERE kind = 'entrega' AND movement_date = ?1 GROUP BY employee_id",
+        )?;
+        let rows = stmt.query_map([d], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    };
+    let given = ids_on(date)?;
+    let last_time = match &last_date {
+        Some(d) => ids_on(d)?,
+        None => HashMap::new(),
+    };
+
+    // Dónde trabaja cada uno ese día y quién conduce un vehículo.
+    let mut working_in: HashMap<i64, String> = HashMap::new();
+    let mut drivers: HashSet<i64> = HashSet::new();
+    for (id, team) in crate::teams::people_on(conn, date)? {
+        if team.driver_id == id {
+            drivers.insert(id);
+        }
+        working_in.insert(id, team.plate);
+    }
+    for job in crate::special_jobs::on_date(conn, date)? {
+        for p in &job.people {
+            working_in.insert(p.employee_id, format!("«{}»", job.name));
+        }
+        drivers.extend(job.vehicles.iter().filter_map(|v| v.driver_id));
+    }
+    let absent: HashMap<i64, String> = crate::absences::list(conn, date, date)?
+        .into_iter()
+        .map(|a| (a.employee_id, a.kind))
+        .collect();
+    let balances: HashMap<i64, i64> =
+        cash_balances(conn)?.into_iter().map(|b| (b.employee_id, b.balance_cents)).collect();
+    let calendar = crate::calendar::Calendar::load(conn, day, day)?;
+
+    let mut people: Vec<HandoutPerson> = crate::employees::all(conn, false)?
+        .into_iter()
+        .filter(|e| e.hire_date.as_deref().is_none_or(|h| h <= date))
+        .map(|e| {
+            let day_off = calendar.count(&e.work_days, day, day, crate::calendar::WORKING).working == 0;
+            let absent = absent.get(&e.id).cloned();
+            let given_cents = given.get(&e.id).copied().unwrap_or(0);
+            let usual = if last_time.is_empty() { drivers.contains(&e.id) } else { last_time.contains_key(&e.id) };
+            HandoutPerson {
+                employee_id: e.id,
+                suggested: usual && !day_off && absent.is_none() && given_cents == 0,
+                working_in: working_in.get(&e.id).cloned(),
+                balance_cents: balances.get(&e.id).copied().unwrap_or(0),
+                name: e.name,
+                role: e.role,
+                absent,
+                day_off,
+                given_cents,
+            }
+        })
+        .collect();
+    // Primero conductores, luego ayudantes y el resto; dentro, por nombre.
+    let rank = |role: &str| match role {
+        "conductor" => 0,
+        "ayudante" => 1,
+        _ => 2,
+    };
+    people.sort_by(|a, b| rank(&a.role).cmp(&rank(&b.role)).then_with(|| a.name.cmp(&b.name)));
+    Ok(HandoutPlan { date: date.to_string(), amount_cents, last_date, people })
+}
+
+/// Entrega el mismo importe a varios trabajadores el mismo día. Todo o nada. Devuelve los ids de
+/// los movimientos creados (para poder deshacerlo).
+pub fn give_cash(conn: &Connection, input: CashHandoutInput) -> AppResult<Vec<i64>> {
+    if input.employee_ids.is_empty() {
+        return Err(AppError::validation("Marca a quién le das el dinero"));
+    }
+    let mut seen = HashSet::new();
+    let tx = crate::util::Atomic::begin(conn)?;
+    let mut ids = Vec::new();
+    for employee_id in input.employee_ids {
+        if !seen.insert(employee_id) {
+            continue;
+        }
+        ids.push(create_cash_movement(
+            &tx,
+            CashMovementInput {
+                employee_id,
+                movement_date: input.movement_date.clone(),
+                kind: "entrega".into(),
+                amount_cents: input.amount_cents,
+                notes: input.notes.clone(),
+            },
+        )?);
+    }
+    tx.commit()?;
+    Ok(ids)
+}
+
+/// Deshace una entrega rápida: sus movimientos van a la papelera.
+pub fn delete_cash_movements(conn: &Connection, ids: &[i64]) -> AppResult<()> {
+    let tx = crate::util::Atomic::begin(conn)?;
+    for &id in ids {
+        delete_cash_movement(&tx, id)?;
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 /// Saldo de efectivo de cada trabajador activo o con movimientos.
@@ -739,5 +914,69 @@ mod tests {
         crate::trash::restore(&f.conn, trash_id).unwrap();
         assert!(get_ticket(&f.conn, t.id).unwrap().has_photo);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn quick_handout_gives_to_several_and_remembers_who_and_how_much() {
+        let f = fixture();
+        let [ana, luis, marta] = ["Ana", "Luis", "Marta"].map(|n| employees::create(&f.conn, employee(n)).unwrap().id);
+        let v2 = vehicles::create(&f.conn, vehicle("2222BBB"), None).unwrap().id;
+        let team = |v, d, h| crate::teams::TeamInput {
+            vehicle_id: v,
+            driver_id: d,
+            helper_id: Some(h),
+            start_date: "2026-01-01".into(),
+            end_date: None,
+            notes: None,
+            kind: None,
+        };
+        crate::teams::create(&f.conn, team(f.vehicle_id, ana, luis)).unwrap();
+        crate::teams::create(&f.conn, team(v2, marta, f.employee_id)).unwrap();
+        let ticked = |date: &str| -> Vec<String> {
+            let mut v: Vec<String> =
+                handout_plan(&f.conn, date).unwrap().people.into_iter().filter(|p| p.suggested).map(|p| p.name).collect();
+            v.sort();
+            v
+        };
+
+        // Nunca se ha dado nada: se proponen los conductores de ese día y 50 €.
+        let plan = handout_plan(&f.conn, "2026-11-02").unwrap();
+        assert_eq!(plan.amount_cents, 5_000);
+        assert_eq!(ticked("2026-11-02"), ["Ana", "Marta"]);
+        assert_eq!(plan.people.iter().find(|p| p.name == "Luis").unwrap().working_in.as_deref(), Some("1234BCD"));
+
+        // Se da a Ana y a Juan de una vez; al día siguiente se proponen ellos y el mismo importe.
+        let ids = give_cash(
+            &f.conn,
+            CashHandoutInput { employee_ids: vec![ana, f.employee_id, ana], movement_date: "2026-11-02".into(), amount_cents: 4_000, notes: None },
+        )
+        .unwrap();
+        assert_eq!(ids.len(), 2, "sin repetir a nadie");
+        assert_eq!(handout_plan(&f.conn, "2026-11-03").unwrap().amount_cents, 4_000);
+        assert_eq!(ticked("2026-11-03"), ["Ana", "Juan"]);
+        // El mismo día ya no se vuelve a marcar a quien ya recibió (Marta todavía no).
+        let same_day = handout_plan(&f.conn, "2026-11-02").unwrap();
+        assert_eq!(ticked("2026-11-02"), ["Marta"]);
+        assert_eq!(same_day.people.iter().find(|p| p.name == "Ana").unwrap().given_cents, 4_000);
+        // Ni el fin de semana ni a quien está de vacaciones.
+        assert!(ticked("2026-11-07").is_empty());
+        crate::absences::create(
+            &f.conn,
+            crate::absences::AbsenceInput {
+                employee_id: ana,
+                kind: "vacaciones".into(),
+                reason: None,
+                start_date: "2026-11-03".into(),
+                end_date: "2026-11-03".into(),
+                notes: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(ticked("2026-11-03"), ["Juan"]);
+
+        // Deshacer la entrega la quita del saldo.
+        delete_cash_movements(&f.conn, &ids).unwrap();
+        assert!(cash_balances(&f.conn).unwrap().iter().all(|b| b.given_cents == 0));
+        assert!(give_cash(&f.conn, CashHandoutInput { employee_ids: vec![], movement_date: "2026-11-02".into(), amount_cents: 5_000, notes: None }).is_err());
     }
 }
