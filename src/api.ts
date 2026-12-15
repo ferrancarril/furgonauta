@@ -93,6 +93,7 @@ export const api = {
   setVehicleActive: (id: number, active: boolean, date: string | null = null) =>
     invoke<Vehicle>("set_vehicle_active", { id, active, date }),
   dailyReadings: (date: string) => invoke<DailyRow[]>("daily_readings", { date }),
+  previousWorkDay: (date: string) => invoke<string>("previous_work_day", { date }),
   saveDailyReadings: (date: string, entries: ReadingEntry[]) => invoke<void>("save_daily_readings", { date, entries }),
   vehicleReadings: (vehicleId: number) => invoke<Reading[]>("vehicle_readings", { vehicleId }),
   deleteReading: (id: number) => invoke<TrashId>("delete_reading", { id }),

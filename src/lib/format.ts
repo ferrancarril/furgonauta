@@ -18,6 +18,9 @@ export const fmtEuros = (cents: number | null | undefined) =>
 export const fmtDate = (iso: string | null | undefined) =>
   iso ? dayjs(iso).format("DD/MM/YYYY") : "—";
 
+/** "viernes 12/12": el día de la semana ayuda a no confundirse de día. */
+export const fmtWeekday = (iso: string) => dayjs(iso).format("dddd D/M");
+
 export const todayIso = () => dayjs().format("YYYY-MM-DD");
 
 /** "3 años y 2 meses" desde una fecha ISO hasta hoy. */

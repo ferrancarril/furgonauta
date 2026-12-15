@@ -196,6 +196,23 @@ pub fn end_after(conn: &Connection, employee_id: i64, start: &str, days: i64, wo
     }
 }
 
+/// El último día de trabajo antes de `day`: el que trabaja alguien de la plantilla en activo y no es
+/// festivo. Lo que marca el cuentakilómetros por la mañana, antes de salir, es lo de ese día (un
+/// lunes, normalmente el viernes o el sábado). Sin plantilla se toma de lunes a viernes.
+pub fn previous_work_day(conn: &Connection, day: NaiveDate) -> AppResult<NaiveDate> {
+    let mut stmt = conn.prepare("SELECT work_days FROM employees WHERE active = 1")?;
+    let mut work_days: String =
+        stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?.concat();
+    if work_days.is_empty() {
+        work_days = DEFAULT_WORK_DAYS.into();
+    }
+    let cal = Calendar::load(conn, day - Duration::days(30), day)?;
+    Ok((1..=30)
+        .map(|n| day - Duration::days(n))
+        .find(|&d| cal.count(&work_days, d, d, NATURAL).working == 1)
+        .unwrap_or(day - Duration::days(1)))
+}
+
 pub fn list_holidays(conn: &Connection, year: i32) -> AppResult<Vec<Holiday>> {
     let mut stmt = conn.prepare(
         "SELECT id, holiday_date, name, scope FROM holidays WHERE holiday_date BETWEEN ?1 AND ?2 \
@@ -563,5 +580,24 @@ pub mod tests {
         // Si empieza en domingo, cuenta desde el lunes.
         assert_eq!(end_after(&conn, ana, "2026-10-04", 1, true).unwrap(), "2026-10-05");
         assert!(end_after(&conn, ana, "2026-10-04", 0, true).is_err());
+    }
+
+    #[test]
+    fn previous_work_day_skips_days_off_and_holidays() {
+        let conn = open_in_memory().unwrap();
+        // Sin plantilla: de lunes a viernes. El lunes 14/12/2026 mira al viernes 11.
+        assert_eq!(previous_work_day(&conn, d("2026-12-14")).unwrap(), d("2026-12-11"));
+        assert_eq!(previous_work_day(&conn, d("2026-12-16")).unwrap(), d("2026-12-15"));
+
+        // Si alguien trabaja los sábados, el lunes mira al sábado.
+        let mut luis = employee("Luis");
+        luis.work_days = "123456".into();
+        employees::create(&conn, luis).unwrap();
+        assert_eq!(previous_work_day(&conn, d("2026-12-14")).unwrap(), d("2026-12-12"));
+
+        // Se salta los festivos: en 2026 el lunes 7 (la Constitución, pasada del domingo) y el martes 8
+        // de diciembre lo son, así que el miércoles 9 mira al sábado 5.
+        add_usual(&conn, 2026);
+        assert_eq!(previous_work_day(&conn, d("2026-12-09")).unwrap(), d("2026-12-05"));
     }
 }

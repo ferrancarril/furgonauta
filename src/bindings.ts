@@ -6,7 +6,15 @@ export type Dashboard = { today: string, activeVehicles: number, kmThisMonth: nu
 /**
  * Cuotas mensuales + seguros prorrateados de los vehículos activos.
  */
-monthlyFixedCostCents: number, readingsToday: number, fuelThisMonthCents: number, expensesThisMonthCents: number, 
+monthlyFixedCostCents: number, 
+/**
+ * Vehículos con los km al día: con lectura del último día de trabajo (`readings_due`) o posterior.
+ */
+readingsUpToDate: number, 
+/**
+ * El último día de trabajo antes de hoy: lo que se mira por la mañana es de ese día.
+ */
+readingsDue: string, fuelThisMonthCents: number, expensesThisMonthCents: number, 
 /**
  * Efectivo entregado a trabajadores aún sin justificar con tickets.
  */

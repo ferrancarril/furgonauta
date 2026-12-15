@@ -100,6 +100,13 @@ pub fn daily_readings(state: State<AppState>, date: String) -> AppResult<Vec<Dai
     odometer::daily_sheet(&*db(&state)?, &date)
 }
 
+/// El último día de trabajo antes de `date`: de él son los km que se miran por la mañana.
+#[tauri::command(async)]
+pub fn previous_work_day(state: State<AppState>, date: String) -> AppResult<String> {
+    let day = crate::util::parse_date(&date, "fecha")?;
+    Ok(calendar::previous_work_day(&*db(&state)?, day)?.format(crate::util::DATE_FMT).to_string())
+}
+
 #[tauri::command(async)]
 pub fn save_daily_readings(
     state: State<AppState>,

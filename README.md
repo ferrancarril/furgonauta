@@ -11,14 +11,14 @@ cuesta cada vehículo y si cada ruta sale rentable, y para hacer las facturas a 
 | Módulo | Estado |
 |---|---|
 | Vehículos: renting/leasing/propio, combustible, bastidor, MMA, compra y financiación (letra y última cuota), seguro, ITV y tacógrafo (solo si lo lleva) | ✅ |
-| Kilometraje diario (validación, km/mes, ritmo frente a km contratados, reinicio del cuentakilómetros con doble confirmación) | ✅ |
+| Kilometraje diario, mirado por la mañana (va al último día de trabajo) o al acabar el día (validación, km/mes, ritmo frente a km contratados, reinicio del cuentakilómetros con doble confirmación) | ✅ |
 | Panel de inicio con avisos pulsables (vencimientos, documentos, copias, nóminas sin apuntar, equipos incompletos) y bienvenida la primera vez | ✅ |
 | Combustible: tickets con foto/PDF pagados en efectivo (del dinero entregado a un trabajador), con tarjeta o por el jefe; consumo por vehículo; entrega rápida del mismo importe a varios trabajadores con un clic | ✅ |
 | Gastos generales con factura adjunta, devoluciones y abonos, y gastos pagados con el efectivo de un trabajador; las multas sugieren el conductor de ese día | ✅ |
 | Facturas a clientes en PDF: varios emisores (autónomo, sociedad…) con sus datos, numeración y color; IVA y retención de IRPF a elegir; plantillas para la factura de cada mes con un clic; borradores, facturas emitidas que ya no se pueden cambiar, rectificativas en su propia serie y cobros pendientes. Aún sin envío a Hacienda (Verifactu) | ✅ |
 | Trabajadores: contrato, coste, carnets con avisos, CAP y tarjeta de tacógrafo solo para conductores de camión, nóminas mensuales | ✅ |
 | Equipos (vehículo + conductor + ayudante, con historial y sustituciones de unos días) y trabajos especiales (grupos distintos o varios equipos juntos unos días) | ✅ |
-| Vacaciones, asuntos propios, permisos retribuidos (con los días que da la ley), bajas, nacimiento y permisos sin sueldo; calendario y saldos anuales; calendario laboral con los festivos de cada año propuestos para revisar (Sevilla capital u otro pueblo de Andalucía) y a mano, días que trabaja cada uno y vacaciones en días naturales o laborables (de la empresa o de cada trabajador); en el calendario se ven los días que no gastan vacaciones | ✅ |
+| Vacaciones, asuntos propios, permisos retribuidos (con los días que da la ley), bajas, nacimiento y permisos sin sueldo; calendario y saldos anuales; calendario laboral con los festivos de cada año propuestos para revisar (Sevilla capital u otro pueblo de Andalucía) y a mano, días que trabaja cada uno y vacaciones en días naturales o laborables (de la empresa o de cada trabajador); en el calendario se ven los días que no gastan vacaciones; se puede ir a meses y años futuros y hay una lista de las próximas ausencias | ✅ |
 | Análisis: coste mensual por partida, por vehículo, por km, por categoría y por trabajador | ✅ |
 | Histórico de costes: subir una cuota o un sueldo, o dar de baja algo, no reescribe los meses pasados | ✅ |
 | Papelera: todo lo borrado se puede deshacer al momento o recuperar durante 90 días | ✅ |

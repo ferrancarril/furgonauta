@@ -6,6 +6,7 @@ use ts_rs::TS;
 use crate::absences;
 use crate::analytics;
 use crate::backup;
+use crate::calendar;
 use crate::documents;
 use crate::settings;
 use crate::special_jobs;
@@ -59,7 +60,10 @@ pub struct Dashboard {
     pub km_this_month: i64,
     /// Cuotas mensuales + seguros prorrateados de los vehículos activos.
     pub monthly_fixed_cost_cents: i64,
-    pub readings_today: usize,
+    /// Vehículos con los km al día: con lectura del último día de trabajo (`readings_due`) o posterior.
+    pub readings_up_to_date: usize,
+    /// El último día de trabajo antes de hoy: lo que se mira por la mañana es de ese día.
+    pub readings_due: String,
     pub fuel_this_month_cents: i64,
     pub expenses_this_month_cents: i64,
     /// Efectivo entregado a trabajadores aún sin justificar con tickets.
@@ -109,15 +113,16 @@ pub fn build(conn: &Connection, now: NaiveDate) -> AppResult<Dashboard> {
     let mut alerts = Vec::new();
     let mut km_by_vehicle = Vec::new();
     let mut monthly_fixed_cost_cents = 0;
-    let mut readings_today = 0;
+    let mut readings_up_to_date = 0;
+    let readings_due = calendar::previous_work_day(conn, now)?.format(DATE_FMT).to_string();
 
     let (month_start, month_end) = odometer::month_bounds(now);
     for item in &items {
         let v = &item.vehicle;
         let history = vehicles::cost_history(conn, v.id)?;
         monthly_fixed_cost_cents += analytics::vehicle_fixed_in_month(v, &history, month_start, month_end);
-        if item.last_reading_date.as_deref() == Some(today_iso.as_str()) {
-            readings_today += 1;
+        if item.last_reading_date.as_deref().is_some_and(|d| d >= readings_due.as_str()) {
+            readings_up_to_date += 1;
         }
         km_by_vehicle.push(VehicleKm { vehicle_id: v.id, plate: v.plate.clone(), km: item.km_this_month });
 
@@ -338,7 +343,8 @@ pub fn build(conn: &Connection, now: NaiveDate) -> AppResult<Dashboard> {
         active_vehicles: items.len(),
         km_this_month: km_by_vehicle.iter().map(|v| v.km).sum(),
         monthly_fixed_cost_cents,
-        readings_today,
+        readings_up_to_date,
+        readings_due,
         fuel_this_month_cents: fuel.total_cents,
         expenses_this_month_cents,
         cash_pending_cents: pending.iter().sum(),
@@ -407,7 +413,7 @@ mod tests {
 
         let dash = build(&conn, now).unwrap();
         assert_eq!(dash.active_vehicles, 1);
-        assert_eq!(dash.readings_today, 1);
+        assert_eq!(dash.readings_up_to_date, 1);
         assert_eq!(dash.monthly_fixed_cost_cents, 85_000 + 10_000);
         let messages: Vec<_> = dash.alerts.iter().map(|a| a.message.as_str()).collect();
         assert_eq!(dash.alerts.len(), 5, "{messages:?}");

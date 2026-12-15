@@ -15,7 +15,31 @@ export const chapter: TourChapter = {
       target: "km-cabecera",
       title: "Los km de cada día",
       body:
-        "Aquí apuntas lo que marca el cuentakilómetros de cada vehículo. Basta con una vez al día, por ejemplo por la mañana antes de salir.\n\nCon estos km la aplicación calcula cuántos hace cada vehículo, cuánto gasta de gasoil, cuánto cuesta cada km y si un renting va a pasarse de los km contratados.",
+        "Aquí apuntas lo que marca el cuentakilómetros de cada vehículo. Basta con una vez al día: por la mañana antes de salir o al acabar la jornada, como te venga mejor.\n\nCon estos km la aplicación calcula cuántos hace cada vehículo, cuánto gasta de gasoil, cuánto cuesta cada km y si un renting va a pasarse de los km contratados.",
+    },
+    {
+      id: "cuando",
+      since: "0.4.0",
+      target: "km-cuando",
+      title: "¿Por la mañana o al acabar el día?",
+      body:
+        "Los km se apuntan al día en que se hicieron. Si miras el cuentakilómetros **por la mañana**, antes de salir, lo que marca es lo de la jornada anterior: el día de antes o, un lunes, el viernes (o el sábado, si alguien trabaja los sábados). Los festivos se saltan solos.\n\nSi lo miras **al acabar el día**, es lo de hoy. Arriba eliges cuál, y la aplicación pone el día que toca. Por la mañana ya sale marcado **Esta mañana, antes de salir**; por la tarde, **Hoy, al acabar el día**.",
+    },
+    {
+      id: "prueba-tarde",
+      since: "0.4.0",
+      target: "km-tarde",
+      advanceOn: "click",
+      title: "Pruébalo",
+      body: "Pulsa **Hoy, al acabar el día** y mira cómo cambia el día de la derecha. No se cambia nada.",
+    },
+    {
+      id: "prueba-manana",
+      since: "0.4.0",
+      target: "km-manana",
+      advanceOn: "click",
+      title: "Y ahora, por la mañana",
+      body: "Pulsa **Esta mañana, antes de salir**: el día vuelve al último que se trabajó. Debajo de los botones te lo explica con el día de la semana, para que no haya dudas.",
     },
     {
       id: "dia",
@@ -23,7 +47,7 @@ export const chapter: TourChapter = {
       target: "km-dia",
       title: "El día que apuntas",
       body:
-        "Siempre empieza en hoy. Si un día se te olvidó, cambia aquí la fecha y apúntalo después; no deja elegir días que todavía no han llegado.\n\nCon las flechas vas al día anterior o al siguiente. Para ver todas las lecturas de un vehículo, en **Vehículos** pulsa sus **tres puntos** y elige **Historial de km**.",
+        "Aquí ves de qué día son los km que apuntas. Si se te pasó algún día, o si después del último día de trabajo se trabajó otro (un sábado, por ejemplo), elígelo aquí; no deja elegir días que todavía no han llegado.\n\nCon las flechas vas al día anterior o al siguiente. Para ver todas las lecturas de un vehículo, en **Vehículos** pulsa sus **tres puntos** y elige **Historial de km**.",
     },
     {
       id: "dia-anterior",
@@ -34,12 +58,12 @@ export const chapter: TourChapter = {
       body: "Pulsa la **flecha de la izquierda** para ver el día anterior. No se cambia nada.",
     },
     {
-      id: "volver-hoy",
+      id: "volver",
       since: "0.2.0",
-      target: "km-hoy",
+      target: "km-manana",
       advanceOn: "click",
-      title: "Volver a hoy",
-      body: "Cuando no estás en el día de hoy sale el botón **Hoy**, que te devuelve a hoy de un toque. Púlsalo para volver.",
+      title: "Volver al día de siempre",
+      body: "Para volver de un toque, pulsa arriba **Esta mañana, antes de salir** (o **Hoy, al acabar el día**, si los miras por la tarde).",
     },
     {
       id: "tabla",
@@ -47,7 +71,7 @@ export const chapter: TourChapter = {
       target: "km-tabla",
       title: "Una fila por vehículo",
       body:
-        "Cada fila es un vehículo en activo. En **Lectura anterior** ves los últimos km apuntados y de qué día son. Escribe en la casilla los km que marca hoy y en **Recorridos** sale solo cuántos ha hecho desde entonces.\n\nSi todavía no ves ninguna fila, es que faltan vehículos: se dan de alta en **Vehículos**.",
+        "Cada fila es un vehículo en activo. En **Lectura anterior** ves los últimos km apuntados y de qué día son. Escribe en la casilla los km que marca el cuentakilómetros y en **Recorridos** sale solo cuántos ha hecho desde entonces.\n\nSi todavía no ves ninguna fila, es que faltan vehículos: se dan de alta en **Vehículos**.",
     },
     {
       id: "avisos",

@@ -105,6 +105,10 @@ installer (uploaded as an artifact). Pushing a tag `vX.Y.Z` also creates a GitHu
 - **Odometer:** a reading with `reset = 1` starts a new count. Never compute distance as
   max − min. Use `odometer::km_between`, which adds up the gaps between consecutive readings and
   skips the jump at a reset.
+  A reading is what the odometer shows at the **end** of `reading_date`. Readings taken in the morning
+  before leaving belong to the previous working day (`calendar::previous_work_day`: a day some active
+  worker works that is not a holiday); the km screen offers both and Inicio counts a vehicle as up to
+  date from that day on.
 - **Counting absence days:** use `calendar::Calendar`, which knows the `holidays` table, each
   employee's `work_days` (ISO weekday digits, `"12345"` = Mon–Fri) and the
   `vacations.counting` setting (`naturales`/`laborables`), which a worker's own

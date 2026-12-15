@@ -15,7 +15,7 @@ export const chapter: TourChapter = {
       target: "vacaciones-cabecera",
       title: "Quién falta y cuándo",
       body:
-        "Aquí apuntas las vacaciones, los permisos y las bajas de tu gente. Así sabes quién falta cada día y cuántos días de vacaciones le quedan a cada uno.\n\nCon las flechas de arriba cambias de mes. Lo que apuntes aquí se ve también en **Equipos**, que marca quién falta hoy, y en **Inicio**, que te avisa si una ausencia deja un equipo incompleto.",
+        "Aquí apuntas las vacaciones, los permisos y las bajas de tu gente. Así sabes quién falta cada día y cuántos días de vacaciones le quedan a cada uno.\n\nLo que apuntes aquí se ve también en **Equipos**, que marca quién falta hoy, y en **Inicio**, que te avisa si una ausencia deja un equipo incompleto.",
     },
     {
       id: "leyenda",
@@ -32,6 +32,14 @@ export const chapter: TourChapter = {
       title: "El cuadrante del mes",
       body:
         "Una fila por trabajador y una columna por día. En gris, los días que esa persona no trabaja (según su ficha) y los festivos; los festivos llevan además el número en rojo, y si pasas el ratón ves su nombre. El día de hoy tiene la cabecera en azul claro.\n\nPulsa un día vacío para apuntar una ausencia a esa persona ese día. Pulsa una ausencia ya apuntada para cambiarla o borrarla.",
+    },
+    {
+      id: "meses",
+      since: "0.4.0",
+      target: "vacaciones-mes",
+      title: "Otros meses, también los que vienen",
+      body:
+        "Con las **flechas** vas al mes anterior o al siguiente, y pulsando en el mes eliges cualquiera, de este año o de los que vienen. Así ves con tiempo las vacaciones que ya están planificadas.\n\nCuando no estás en el mes de hoy sale el botón **Este mes**, que te devuelve de un toque.",
     },
     {
       id: "nueva",
@@ -67,6 +75,14 @@ export const chapter: TourChapter = {
       advanceOn: "click",
       title: "Sin guardar",
       body: "Esto era solo para verlo. Pulsa **Cancelar** para cerrar sin guardar nada.",
+    },
+    {
+      id: "proximas",
+      since: "0.4.0",
+      target: "vacaciones-proximas",
+      title: "Las próximas ausencias",
+      body:
+        "Debajo del cuadrante tienes, en una lista, las ausencias de ahora y todas las que vienen, sean del mes que sean, por orden de fecha. A la izquierda pone cuánto falta para cada una.\n\nPulsa una fila para cambiarla o borrarla. Con la **lupa** de la derecha, el cuadrante salta a ese mes para verla junto a las demás.",
     },
     {
       id: "saldo",

@@ -28,7 +28,7 @@ import dayjs from "dayjs";
 import { api, errorMessage, type Alert, type Dashboard } from "../api";
 import type { NavIntent, Page } from "../App";
 import StatTile from "../components/StatTile";
-import { capitalize, fmtDate, fmtEuros, fmtKm } from "../lib/format";
+import { capitalize, fmtDate, fmtEuros, fmtKm, fmtWeekday } from "../lib/format";
 import { useTutorial } from "../tutorial/Tutorial";
 
 type Navigate = (p: Page, intent?: NavIntent) => void;
@@ -54,13 +54,13 @@ function Welcome({ data, onNavigate }: { data: Dashboard; onNavigate: Navigate }
       label: "Añadir trabajador",
     },
     {
-      done: data.readingsToday > 0,
-      title: "3. Apunta los km de hoy",
-      text: "Cada mañana, lo que marca el cuentakilómetros de cada vehículo.",
+      done: data.readingsUpToDate > 0,
+      title: "3. Apunta los km",
+      text: "Lo que marca el cuentakilómetros de cada vehículo, por ejemplo cada mañana antes de salir.",
       icon: IconGauge,
       action: () => onNavigate("km"),
       label: "Apuntar km",
-      // Para el recorrido guiado: hace lo mismo que «Apuntar km de hoy» cuando ya hay datos.
+      // Para el recorrido guiado: hace lo mismo que «Apuntar km» de arriba cuando ya hay datos.
       tour: "inicio-apuntar-km",
     },
   ];
@@ -119,7 +119,7 @@ export default function DashboardPage({ onNavigate }: { onNavigate: Navigate }) 
 
   const month = dayjs(data.today).format("MMMM YYYY");
   const maxKm = Math.max(1, ...data.kmByVehicle.map((v) => v.km));
-  const missing = data.activeVehicles - data.readingsToday;
+  const missing = data.activeVehicles - data.readingsUpToDate;
   const firstRun = data.activeVehicles === 0 || data.activeEmployees === 0;
 
   return (
@@ -131,7 +131,7 @@ export default function DashboardPage({ onNavigate }: { onNavigate: Navigate }) 
         </div>
         {!firstRun && (
           <Button leftSection={<IconGauge size={18} />} size="md" onClick={() => onNavigate("km")} data-tour="inicio-apuntar-km">
-            Apuntar km de hoy
+            Apuntar km
           </Button>
         )}
       </Group>
@@ -142,9 +142,13 @@ export default function DashboardPage({ onNavigate }: { onNavigate: Navigate }) 
         <SimpleGrid cols={{ base: 2, lg: 4 }} data-tour="inicio-cifras">
           <StatTile
             size="lg"
-            label="Lecturas de km de hoy"
-            value={`${data.readingsToday} / ${data.activeVehicles}`}
-            hint={missing > 0 ? `Faltan ${missing} vehículos` : "Todas apuntadas"}
+            label="Km apuntados"
+            value={`${data.readingsUpToDate} / ${data.activeVehicles}`}
+            hint={
+              missing > 0
+                ? `A ${missing} ${missing === 1 ? "vehículo le faltan" : "vehículos les faltan"} los km del ${fmtWeekday(data.readingsDue)}`
+                : "Todos al día"
+            }
           />
           <StatTile size="lg" label={`Km en ${month}`} value={fmtKm(data.kmThisMonth)} hint="Suma de toda la flota" />
           <StatTile size="lg" label={`Combustible en ${month}`} value={fmtEuros(data.fuelThisMonthCents)} />

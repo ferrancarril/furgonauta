@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ActionIcon,
   Alert,
   Autocomplete,
   Badge,
@@ -22,7 +23,7 @@ import {
 import { DatePickerInput } from "@mantine/dates";
 import { useForm } from "@mantine/form";
 import { notifications } from "@mantine/notifications";
-import { IconCalendarEvent, IconPlus } from "@tabler/icons-react";
+import { IconCalendarEvent, IconCalendarSearch, IconPlus } from "@tabler/icons-react";
 import dayjs from "dayjs";
 
 import {
@@ -257,10 +258,117 @@ function AbsenceForm({
   );
 }
 
+/** Hasta dónde mira la lista de próximas ausencias. */
+const UPCOMING_YEARS = 3;
+/** Cuántas se ven de entrada; el resto, con «Ver todas». */
+const UPCOMING_SHOWN = 8;
+
+/** Ausencias en curso y por venir, en orden de fecha, para no tener que ir mes a mes. */
+function UpcomingAbsences({
+  absences,
+  today,
+  countsWorkingDays,
+  onOpen,
+  onShow,
+}: {
+  absences: Absence[];
+  today: string;
+  countsWorkingDays: (a: Absence) => boolean;
+  onOpen: (a: Absence) => void;
+  onShow: (a: Absence) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const shown = all ? absences : absences.slice(0, UPCOMING_SHOWN);
+  const when = (a: Absence) => {
+    if (a.startDate <= today) return { label: "Ahora", color: "teal" };
+    const days = dayjs(a.startDate).diff(dayjs(today), "day");
+    if (days === 1) return { label: "Mañana", color: "blue" };
+    if (days < 60) return { label: `En ${days} días`, color: "blue" };
+    const months = Math.round(days / 30);
+    return { label: `En ${months} meses`, color: "gray" };
+  };
+  return (
+    <div data-tour="vacaciones-proximas">
+      <Group gap="xs" mb="sm" align="baseline">
+        <Title order={4}>Próximas ausencias</Title>
+        <Text size="sm" c="dimmed">
+          las de ahora y las que vienen, de todos los meses
+        </Text>
+      </Group>
+      <Card withBorder padding={0}>
+        {absences.length === 0 ? (
+          <Text p="lg" c="dimmed" ta="center">
+            No hay ninguna apuntada a partir de hoy.
+          </Text>
+        ) : (
+          <Table verticalSpacing="sm" horizontalSpacing="lg" highlightOnHover>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Cuándo</Table.Th>
+                <Table.Th>Trabajador</Table.Th>
+                <Table.Th>Tipo</Table.Th>
+                <Table.Th>Fechas</Table.Th>
+                <Table.Th className="num">Días</Table.Th>
+                <Table.Th w={60} />
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {shown.map((a) => {
+                const w = when(a);
+                const working = countsWorkingDays(a);
+                const n = working ? a.workingDays : a.days;
+                return (
+                  <Table.Tr key={a.id} className="clickable-row" onClick={() => onOpen(a)}>
+                    <Table.Td>
+                      <Badge variant="light" color={w.color}>
+                        {w.label}
+                      </Badge>
+                    </Table.Td>
+                    <Table.Td>{a.employeeName}</Table.Td>
+                    <Table.Td>
+                      <Badge color={ABSENCE_COLOR[a.kind]} variant="filled">
+                        {ABSENCE_LABEL[a.kind]}
+                      </Badge>
+                      {a.reason && (
+                        <Text size="xs" c="dimmed">
+                          {a.reason}
+                        </Text>
+                      )}
+                    </Table.Td>
+                    <Table.Td>
+                      {fmtDate(a.startDate)} – {fmtDate(a.endDate)}
+                    </Table.Td>
+                    <Table.Td className="num">
+                      {n} {working ? (n === 1 ? "laborable" : "laborables") : n === 1 ? "día" : "días"}
+                    </Table.Td>
+                    <Table.Td onClick={(e) => e.stopPropagation()}>
+                      <Tooltip label="Verla en el cuadrante">
+                        <ActionIcon variant="subtle" onClick={() => onShow(a)} aria-label="Verla en el cuadrante">
+                          <IconCalendarSearch size={18} />
+                        </ActionIcon>
+                      </Tooltip>
+                    </Table.Td>
+                  </Table.Tr>
+                );
+              })}
+            </Table.Tbody>
+          </Table>
+        )}
+      </Card>
+      {absences.length > UPCOMING_SHOWN && (
+        <Button variant="subtle" mt="xs" onClick={() => setAll(!all)}>
+          {all ? "Ver menos" : `Ver todas (${absences.length})`}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export default function AbsencesPage() {
   const [month, setMonth] = useState(dayjs().format("YYYY-MM"));
   const [employees, setEmployees] = useState<EmployeeListItem[]>([]);
   const [absences, setAbsences] = useState<Absence[] | null>(null);
+  const [upcoming, setUpcoming] = useState<Absence[]>([]);
   const [summary, setSummary] = useState<VacationSummary[]>([]);
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -273,12 +381,16 @@ export default function AbsencesPage() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [e, a, s, h] = await Promise.all([
+      const today = dayjs().format("YYYY-MM-DD");
+      const [e, a, s, h, u] = await Promise.all([
         api.listEmployees(true),
         api.listAbsences(from, to),
         api.vacationSummary(year),
         api.listHolidays(year),
+        // Lo que está en curso o por venir, sin tener que ir mes a mes.
+        api.listAbsences(today, dayjs(today).add(UPCOMING_YEARS, "year").format("YYYY-MM-DD")),
       ]);
+      setUpcoming(u);
       setHolidays(h);
       // También quien dejó la empresa durante este mes: sus ausencias siguen contando.
       setEmployees(e.filter((x) => x.active || (x.deactivatedOn != null && x.deactivatedOn >= from)));
@@ -335,7 +447,9 @@ export default function AbsencesPage() {
           <Text c="dimmed">Pulsa un día en el calendario para apuntar o cambiar una ausencia.</Text>
         </div>
         <Group gap="xs">
-          <MonthNav month={month} onChange={setMonth} />
+          <div data-tour="vacaciones-mes">
+            <MonthNav month={month} onChange={setMonth} future />
+          </div>
           <Button
             variant="default"
             leftSection={<IconCalendarEvent size={18} />}
@@ -491,6 +605,17 @@ export default function AbsencesPage() {
           </Table.ScrollContainer>
         )}
       </Card>
+
+      <UpcomingAbsences
+        absences={upcoming}
+        today={todayIso}
+        countsWorkingDays={countsWorkingDays}
+        onOpen={(a) => setModal({ absence: a, key: Date.now() })}
+        onShow={(a) => {
+          setMonth(a.startDate.slice(0, 7));
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
+      />
 
       <div data-tour="vacaciones-saldo">
         <Group gap="xs" mb="sm" align="baseline">

@@ -138,6 +138,7 @@ pub fn run() {
             commands::update_vehicle,
             commands::set_vehicle_active,
             commands::daily_readings,
+            commands::previous_work_day,
             commands::save_daily_readings,
             commands::vehicle_readings,
             commands::delete_reading,

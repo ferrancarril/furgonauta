@@ -23,7 +23,7 @@ export const chapter: TourChapter = {
       target: "inicio-bienvenida",
       title: "Los primeros pasos",
       body:
-        "Cuando la aplicación está vacía, sale aquí un recuadro con tres pasos: dar de alta los **vehículos**, dar de alta a los **trabajadores** y apuntar los **km de hoy**. Cada paso se pone en verde cuando está hecho.\n\nEn cuanto hay vehículos y trabajadores, el recuadro se quita y en su sitio salen las cifras del mes.",
+        "Cuando la aplicación está vacía, sale aquí un recuadro con tres pasos: dar de alta los **vehículos**, dar de alta a los **trabajadores** y apuntar los **km**. Cada paso se pone en verde cuando está hecho.\n\nEn cuanto hay vehículos y trabajadores, el recuadro se quita y en su sitio salen las cifras del mes.",
     },
     {
       id: "cifras",
@@ -31,7 +31,7 @@ export const chapter: TourChapter = {
       target: "inicio-cifras",
       title: "Las cifras del mes",
       body:
-        "Cada tarjeta es una cifra del mes en curso: cuántos vehículos tienen ya los **km de hoy** (y cuántos faltan), los km de toda la flota, lo gastado en **combustible** y en **otros gastos**.\n\nEl **coste fijo de vehículos** suma lo que pagas cada mes por las cuotas y los seguros de todos los vehículos, aunque no se muevan.",
+        "Cada tarjeta es una cifra del mes en curso: cuántos vehículos tienen los **km apuntados** hasta el último día de trabajo (y a cuántos les faltan), los km de toda la flota, lo gastado en **combustible** y en **otros gastos**.\n\nEl **coste fijo de vehículos** suma lo que pagas cada mes por las cuotas y los seguros de todos los vehículos, aunque no se muevan.",
     },
     {
       id: "efectivo",
@@ -88,7 +88,7 @@ export const chapter: TourChapter = {
       advanceOn: "click",
       title: "Lo primero de cada día",
       body:
-        "Lo más importante del día a día es apuntar los km de cada vehículo: con ellos se calcula el consumo y lo que cuesta cada km.\n\nPulsa **Apuntar km de hoy** (o **Apuntar km**, si aún estás empezando) para ir a esa pantalla.",
+        "Lo más importante del día a día es apuntar los km de cada vehículo: con ellos se calcula el consumo y lo que cuesta cada km.\n\nPulsa **Apuntar km** para ir a esa pantalla.",
     },
   ],
 };
