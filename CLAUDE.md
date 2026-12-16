@@ -53,6 +53,9 @@ installer (uploaded as an artifact). Pushing a tag `vX.Y.Z` also creates a GitHu
   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to produce the `.sig`, and the release job writes
   `latest.json`. Normal builds aren't signed. Keep `@tauri-apps/plugin-updater` and the crate on the
   same minor version. Never commit the private key; only the public one goes in `tauri.conf.json`.
+- `src-tauri/windows/installer-hooks.nsh` (NSIS hooks, UTF-8 with BOM): when updating from the app, the
+  installer waits for the old `furgonauta.exe` to be free before Tauri's Restart Manager check, which
+  otherwise could abort with «Permisos insuficientes para cerrar Furgonauta» while the old app is still closing.
 
 - To release, bump `version` in **all three**: `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`,
   `package.json`.
