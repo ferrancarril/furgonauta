@@ -141,6 +141,7 @@ pub fn run() {
             commands::daily_readings,
             commands::previous_work_day,
             commands::team_coverage,
+            commands::team_plan,
             commands::save_daily_readings,
             commands::vehicle_readings,
             commands::delete_reading,

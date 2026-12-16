@@ -149,6 +149,13 @@ impl Day {
     }
 }
 
+/// Los equipos fijos y las sustituciones que cubren un día, sin resolver nada (para quien necesita
+/// saber el equipo de siempre de un vehículo aunque ese día se lo hayan cambiado).
+pub fn rows_of_day(conn: &Connection, date: &str) -> AppResult<(Vec<Team>, Vec<Team>)> {
+    let day = Day::load(conn, date)?;
+    Ok((day.fixed, day.substitutions))
+}
+
 /// En qué equipo está cada persona un día, con las sustituciones ya aplicadas: quien va en una
 /// sustitución está en ella; los demás, en su equipo fijo, salvo que ese día su vehículo lo lleve
 /// una sustitución (entonces no tienen vehículo).

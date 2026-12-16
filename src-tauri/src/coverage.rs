@@ -322,6 +322,186 @@ pub fn check(conn: &Connection, from: NaiveDate, to: NaiveDate) -> AppResult<Cov
     Ok(Coverage { gaps: out, parked: stops })
 }
 
+// --- Cómo sale cada vehículo cada día -------------------------------------------------------
+
+/// Una plaza (conductor o ayudante) de un vehículo un día.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Seat {
+    pub employee_id: i64,
+    pub name: String,
+    /// Por qué no está, si no está: «ausente» (vacaciones, baja…), «en_otro» (va en otro vehículo o
+    /// en un trabajo especial) o «libra» (ese día no le toca trabajar).
+    #[ts(type = "\"ausente\" | \"en_otro\" | \"libra\" | null")]
+    pub missing: Option<String>,
+    /// El detalle: la clase de ausencia, o la matrícula o el trabajo donde está.
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct VehicleDay {
+    pub vehicle_id: i64,
+    pub plate: String,
+    /// completo, sin_ayudante, sin_conductor, parado (no va nadie), descanso (a nadie de su equipo
+    /// le toca trabajar), trabajo (está en un trabajo especial) o sin_equipo.
+    #[ts(type = "\"completo\" | \"sin_ayudante\" | \"sin_conductor\" | \"parado\" | \"descanso\" | \"trabajo\" | \"sin_equipo\"")]
+    pub status: String,
+    /// «fijo» o «sustitucion»: de dónde sale el equipo de ese día.
+    #[ts(type = "\"fijo\" | \"sustitucion\" | null")]
+    pub team_kind: Option<String>,
+    pub team_id: Option<i64>,
+    pub driver: Option<Seat>,
+    pub helper: Option<Seat>,
+    pub job_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DayPlan {
+    pub date: String,
+    /// Si a alguien de la plantilla le toca trabajar ese día (si no, es festivo o fin de semana).
+    pub working: bool,
+    pub vehicles: Vec<VehicleDay>,
+    /// Conductores y ayudantes que trabajan ese día, sin ausencia, sin equipo y sin trabajo.
+    pub free: Vec<FreePerson>,
+}
+
+/// Cómo sale cada vehículo cada día entre dos fechas (como mucho [`MAX_DAYS`] días): quién va, quién
+/// falta y por qué. Tiene en cuenta las ausencias y también lo que se mueve para cubrirlas: si alguien
+/// va en una sustitución, su vehículo de siempre se queda sin él.
+pub fn plan(conn: &Connection, from: NaiveDate, to: NaiveDate) -> AppResult<Vec<DayPlan>> {
+    let to = to.min(from + Duration::days(MAX_DAYS));
+    let iso = |d: NaiveDate| d.format(DATE_FMT).to_string();
+    if to < from {
+        return Ok(Vec::new());
+    }
+    let absences = absences::list(conn, &iso(from), &iso(to))?;
+    let mut staff: Vec<employees::Employee> = employees::all(conn, true)?;
+    staff.sort_by(|a, b| a.name.cmp(&b.name));
+    let by_id: HashMap<i64, &employees::Employee> = staff.iter().map(|e| (e.id, e)).collect();
+    let calendar = Calendar::load(conn, from, to)?;
+    let vehicles: Vec<(i64, String, Option<String>)> = {
+        let mut stmt = conn.prepare("SELECT id, plate, deactivated_on FROM vehicles ORDER BY plate")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        rows
+    };
+
+    let mut out = Vec::new();
+    let mut d = from;
+    while d <= to {
+        let day = iso(d);
+        let works = |e: &employees::Employee| {
+            calendar.count(&e.work_days, d, d, WORKING).working == 1 && e.deactivated_on.as_deref().is_none_or(|off| day.as_str() < off)
+        };
+        let absence = |id: i64| absences.iter().find(|a| a.employee_id == id && a.start_date <= day && a.end_date >= day);
+        let (fixed, substitutions) = teams::rows_of_day(conn, &day)?;
+        let jobs = special_jobs::on_date(conn, &day)?;
+
+        // Dónde está alguien que no va en este vehículo: en una sustitución o en un trabajo especial.
+        let elsewhere = |id: i64, vehicle_id: i64| -> Option<String> {
+            if let Some(j) = jobs.iter().find(|j| job_has(j, id)) {
+                return Some(format!("«{}»", j.name));
+            }
+            substitutions
+                .iter()
+                .find(|s| s.vehicle_id != vehicle_id && (s.driver_id == id || s.helper_id == Some(id)))
+                .map(|s| s.plate.clone())
+        };
+        let seat = |id: i64, name: &str, vehicle_id: i64| {
+            // Si ese día no le toca trabajar, eso manda: da igual que esté de vacaciones o apuntado en otro sitio.
+            let (missing, detail) = if !by_id.get(&id).is_some_and(|e| works(e)) {
+                (Some("libra"), None)
+            } else if let Some(a) = absence(id) {
+                (Some("ausente"), Some(absences::kind_label(&a.kind).to_lowercase()))
+            } else if let Some(place) = elsewhere(id, vehicle_id) {
+                (Some("en_otro"), Some(place))
+            } else {
+                (None, None)
+            };
+            Seat { employee_id: id, name: name.to_string(), missing: missing.map(Into::into), detail }
+        };
+
+        let mut rows = Vec::new();
+        for (vehicle_id, plate, off) in &vehicles {
+            if off.as_deref().is_some_and(|off| off <= day.as_str()) {
+                continue;
+            }
+            if let Some(job) = jobs.iter().find(|j| j.vehicles.iter().any(|v| v.vehicle_id == *vehicle_id)) {
+                let v = job.vehicles.iter().find(|v| v.vehicle_id == *vehicle_id);
+                let driver = v.and_then(|v| v.driver_id.zip(v.driver_name.clone())).map(|(id, name)| Seat {
+                    employee_id: id,
+                    name,
+                    missing: absence(id).map(|_| "ausente".into()),
+                    detail: absence(id).map(|a| absences::kind_label(&a.kind).to_lowercase()),
+                });
+                rows.push(VehicleDay {
+                    vehicle_id: *vehicle_id,
+                    plate: plate.clone(),
+                    status: "trabajo".into(),
+                    team_kind: None,
+                    team_id: None,
+                    driver,
+                    helper: None,
+                    job_name: Some(job.name.clone()),
+                });
+                continue;
+            }
+            let team = substitutions.iter().find(|s| s.vehicle_id == *vehicle_id).or_else(|| fixed.iter().find(|t| t.vehicle_id == *vehicle_id));
+            let Some(t) = team else {
+                rows.push(VehicleDay {
+                    vehicle_id: *vehicle_id,
+                    plate: plate.clone(),
+                    status: "sin_equipo".into(),
+                    team_kind: None,
+                    team_id: None,
+                    driver: None,
+                    helper: None,
+                    job_name: None,
+                });
+                continue;
+            };
+            let driver = seat(t.driver_id, &t.driver_name, *vehicle_id);
+            let helper = t.helper_id.zip(t.helper_name.as_deref()).map(|(id, name)| seat(id, name, *vehicle_id));
+            let is = |s: &Seat, why: &str| s.missing.as_deref() == Some(why);
+            // Si el conductor libra ese día (p. ej. el sábado), el vehículo descansa con él, aunque su
+            // ayudante trabaje: es lo de cada semana, no algo que haya que cubrir.
+            let rests = is(&driver, "libra");
+            let status = if rests {
+                "descanso"
+            } else {
+                match (driver.missing.is_none(), helper.as_ref().map(|h| h.missing.is_none())) {
+                    (true, None | Some(true)) => "completo",
+                    (true, Some(false)) => "sin_ayudante",
+                    (false, Some(true)) => "sin_conductor",
+                    (false, _) => "parado",
+                }
+            };
+            rows.push(VehicleDay {
+                vehicle_id: *vehicle_id,
+                plate: plate.clone(),
+                status: status.into(),
+                team_kind: Some(t.kind.clone()),
+                team_id: Some(t.id),
+                driver: Some(driver),
+                helper,
+                job_name: None,
+            });
+        }
+
+        let people = teams::people_on(conn, &day)?;
+        let free = staff
+            .iter()
+            .filter(|e| e.active && (e.role == "conductor" || e.role == "ayudante") && works(e) && absence(e.id).is_none())
+            .filter(|e| !people.contains_key(&e.id) && !jobs.iter().any(|j| job_has(j, e.id)))
+            .map(|e| FreePerson { id: e.id, name: e.name.clone(), role: e.role.clone() })
+            .collect();
+        out.push(DayPlan { date: day.clone(), working: staff.iter().any(|e| e.active && works(e)), vehicles: rows, free });
+        d += Duration::days(1);
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -484,5 +664,49 @@ mod tests {
         let c = check(&conn, d("2026-09-01"), d("2026-09-30")).unwrap();
         assert_eq!(summary(&c.gaps), vec![("Ana".into(), "conductor".into(), "2026-09-09".into(), "2026-09-11".into(), 3)]);
         assert_eq!((c.parked[0].start_date.as_str(), c.parked[0].end_date.as_str()), ("2026-09-07", "2026-09-08"));
+    }
+
+    #[test]
+    fn plan_shows_what_moving_people_leaves_behind() {
+        let conn = open_in_memory().unwrap();
+        add_usual(&conn, 2026);
+        let [v1, v2, v3, v4] = ["1188LDS", "2215KZP", "4821LKM", "9034LTR"].map(|p| vehicles::create(&conn, vehicle(p), None).unwrap().id);
+        let pablo = person(&conn, "Pablo", "conductor");
+        let david = person(&conn, "David", "conductor");
+        let oscar = person(&conn, "Óscar", "ayudante");
+        let antonio = person(&conn, "Antonio", "conductor");
+        let ivan = person(&conn, "Iván", "ayudante");
+        let javier = person(&conn, "Javier", "conductor");
+        let ruben = person(&conn, "Rubén", "ayudante");
+        team(&conn, v1, pablo, None, "2026-01-01", None);
+        team(&conn, v2, david, Some(oscar), "2026-01-01", None);
+        team(&conn, v3, antonio, Some(ivan), "2026-01-01", None);
+        team(&conn, v4, javier, Some(ruben), "2026-01-01", None);
+        // David de vacaciones: Pablo lleva su furgoneta. Javier libra un día: Iván conduce la suya.
+        absent(&conn, david, "vacaciones", "2026-12-21", "2026-12-23");
+        team(&conn, v2, pablo, Some(oscar), "2026-12-21", Some("2026-12-23"));
+        absent(&conn, javier, "asuntos_propios", "2026-12-22", "2026-12-22");
+        team(&conn, v4, ivan, Some(ruben), "2026-12-22", Some("2026-12-22"));
+
+        let days = plan(&conn, d("2026-12-21"), d("2026-12-22")).unwrap();
+        let status = |days: &[DayPlan], i: usize, plate: &str| {
+            let v = days[i].vehicles.iter().find(|v| v.plate == plate).unwrap();
+            (v.status.clone(), v.driver.as_ref().and_then(|s| s.detail.clone()), v.helper.as_ref().and_then(|s| s.detail.clone()))
+        };
+        // Lunes: 2215KZP sale completo con la sustitución; 1188LDS se queda parado porque Pablo está en 2215KZP.
+        assert_eq!(status(&days, 0, "2215KZP"), ("completo".into(), None, None));
+        assert_eq!(status(&days, 0, "1188LDS"), ("parado".into(), Some("2215KZP".into()), None));
+        assert_eq!(status(&days, 0, "4821LKM").0, "completo");
+        // Martes: además, 4821LKM sin ayudante porque Iván conduce 9034LTR.
+        assert_eq!(status(&days, 1, "4821LKM"), ("sin_ayudante".into(), None, Some("9034LTR".into())));
+        assert_eq!(status(&days, 1, "9034LTR").0, "completo");
+        assert!(days[1].free.is_empty());
+
+        // Sin sustitución, la ausencia se ve en su vehículo; y el sábado su equipo descansa.
+        absent(&conn, ruben, "baja", "2026-12-28", "2026-12-28");
+        let days = plan(&conn, d("2026-12-26"), d("2026-12-28")).unwrap();
+        assert!(!days[0].working);
+        assert_eq!(status(&days, 0, "9034LTR").0, "descanso");
+        assert_eq!(status(&days, 2, "9034LTR"), ("sin_ayudante".into(), None, Some("baja".into())));
     }
 }

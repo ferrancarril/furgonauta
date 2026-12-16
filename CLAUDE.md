@@ -107,6 +107,9 @@ installer (uploaded as an artifact). Pushing a tag `vX.Y.Z` also creates a GitHu
   When the driver and the helper of a team are both away on a day, that is not a gap but a parked
   vehicle (`Parked`): teams take holidays together on purpose. Inicio counts a parked vehicle's km as up
   to date for that day. A one-person team whose driver is away is still a gap.
+  `coverage::plan` gives each vehicle's status per day (complete, no helper, no driver, parked…) with the
+  reason for each missing seat, including people moved to another vehicle by a substitution; the board
+  in Equipos (`TeamPlan.tsx`) shows it.
 - **Odometer:** a reading with `reset = 1` starts a new count. Never compute distance as
   max − min. Use `odometer::km_between`, which adds up the gaps between consecutive readings and
   skips the jump at a reset.

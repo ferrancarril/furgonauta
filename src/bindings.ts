@@ -333,6 +333,38 @@ days: number, };
 
 export type Coverage = { gaps: Array<Gap>, parked: Array<Parked>, };
 
+export type Seat = { employeeId: number, name: string, 
+/**
+ * Por qué no está, si no está: «ausente» (vacaciones, baja…), «en_otro» (va en otro vehículo o
+ * en un trabajo especial) o «libra» (ese día no le toca trabajar).
+ */
+missing: "ausente" | "en_otro" | "libra" | null, 
+/**
+ * El detalle: la clase de ausencia, o la matrícula o el trabajo donde está.
+ */
+detail: string | null, };
+
+export type VehicleDay = { vehicleId: number, plate: string, 
+/**
+ * completo, sin_ayudante, sin_conductor, parado (no va nadie), descanso (a nadie de su equipo
+ * le toca trabajar), trabajo (está en un trabajo especial) o sin_equipo.
+ */
+status: "completo" | "sin_ayudante" | "sin_conductor" | "parado" | "descanso" | "trabajo" | "sin_equipo", 
+/**
+ * «fijo» o «sustitucion»: de dónde sale el equipo de ese día.
+ */
+teamKind: "fijo" | "sustitucion" | null, teamId: number | null, driver: Seat | null, helper: Seat | null, jobName: string | null, };
+
+export type DayPlan = { date: string, 
+/**
+ * Si a alguien de la plantilla le toca trabajar ese día (si no, es festivo o fin de semana).
+ */
+working: boolean, vehicles: Array<VehicleDay>, 
+/**
+ * Conductores y ayudantes que trabajan ese día, sin ausencia, sin equipo y sin trabajo.
+ */
+free: Array<FreePerson>, };
+
 export type ExpenseInput = { expenseDate: string, category: "mantenimiento" | "reparacion" | "neumaticos" | "itv" | "tacografo" | "adblue" | "peajes" | "parking" | "lavado" | "multas" | "seguros" | "impuestos" | "alquiler_vehiculos" | "danos" | "dietas" | "formacion" | "telefonia" | "suministros" | "alquiler_local" | "gestoria" | "bancos" | "material" | "otros", vehicleId: number | null, employeeId: number | null, 
 /**
  * Negativo para una devolución o abono.

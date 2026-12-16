@@ -100,6 +100,13 @@ pub fn daily_readings(state: State<AppState>, date: String) -> AppResult<Vec<Dai
     odometer::daily_sheet(&*db(&state)?, &date)
 }
 
+/// Cómo sale cada vehículo cada día entre dos fechas: quién va, quién falta y por qué.
+#[tauri::command(async)]
+pub fn team_plan(state: State<AppState>, from: String, to: String) -> AppResult<Vec<crate::coverage::DayPlan>> {
+    let (f, t) = (crate::util::parse_date(&from, "desde")?, crate::util::parse_date(&to, "hasta")?);
+    crate::coverage::plan(&*db(&state)?, f, t)
+}
+
 /// Ausencias sin cubrir y vehículos parados (todo su equipo falta) entre dos fechas.
 #[tauri::command(async)]
 pub fn team_coverage(state: State<AppState>, from: String, to: String) -> AppResult<crate::coverage::Coverage> {

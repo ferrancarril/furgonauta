@@ -38,10 +38,12 @@ import {
   type Absence,
   type EmployeeListItem,
   type Coverage,
+  type DayPlan,
   type Gap,
   type SpecialJob,
   type Team,
   type TeamInput,
+  type VehicleDay,
   type VehicleListItem,
 } from "../api";
 import SpecialJobs from "../components/SpecialJobs";
@@ -50,6 +52,7 @@ import { coveredBy, peopleOn, vehiclesOn } from "../lib/teams";
 import { deleteWithUndo } from "../lib/undo";
 import { CreatableSelect } from "../components/CreatableSelect";
 import TeamGaps from "../components/TeamGaps";
+import TeamPlan from "../components/TeamPlan";
 import { ABSENCE_LABEL } from "../lib/labels";
 import dayjs from "dayjs";
 
@@ -292,6 +295,20 @@ export default function TeamsPage() {
     loadGaps();
   }, [loadGaps]);
 
+  const [plan, setPlan] = useState<DayPlan[] | null>(null);
+  const [planRange, setPlanRange] = useState("14");
+  const loadPlan = useCallback(async () => {
+    const from = todayIso();
+    try {
+      setPlan(await api.teamPlan(from, dayjs(from).add(Number(planRange) - 1, "day").format("YYYY-MM-DD")));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, [planRange]);
+  useEffect(() => {
+    loadPlan();
+  }, [loadPlan]);
+
   const load = useCallback(async () => {
     setError(null);
     try {
@@ -317,7 +334,25 @@ export default function TeamsPage() {
   const reload = () => {
     load();
     loadGaps();
+    loadPlan();
   };
+
+  // Una casilla del cuadro con alguien que falta: una sustitución ese día con los que sí van; si ya
+  // va con una sustitución, se abre esa para cambiarla.
+  function fixDay(v: VehicleDay, date: string) {
+    if (v.teamKind === "sustitucion") {
+      const t = (teams ?? []).find((x) => x.id === v.teamId);
+      if (t) setModal({ team: t, kind: "sustitucion" });
+      return;
+    }
+    const here = (s: VehicleDay["driver"]) => (s && !s.missing ? String(s.employeeId) : null);
+    setModal({
+      team: null,
+      kind: "sustitucion",
+      free: plan?.find((d) => d.date === date)?.free.map((p) => p.id),
+      prefill: { vehicleId: String(v.vehicleId), driverId: here(v.driver), helperId: here(v.helper), startDate: date, endDate: date },
+    });
+  }
 
   // Tapar una ausencia: una sustitución esos días con el compañero que se queda; si quien falta
   // ya es el sustituto, se abre esa sustitución para cambiarlo.
@@ -498,6 +533,8 @@ export default function TeamsPage() {
           })
         }
       />
+
+      <TeamPlan days={plan} range={planRange} onRange={setPlanRange} onFix={fixDay} />
 
       {(vehiclesWithout.length > 0 || peopleWithout.length > 0) && teams && (
         <SimpleGrid cols={2} data-tour="equipos-sin-equipo">

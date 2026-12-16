@@ -34,6 +34,14 @@ export const chapter: TourChapter = {
         "Aquí salen las personas que estarán de vacaciones, de baja o de permiso y siguen puestas en un equipo sin nadie que las sustituya. Solo cuentan los días que les toca trabajar. Si falta el conductor, sale en rojo: ese vehículo no puede salir.\n\nArriba eliges hasta cuándo mirar: **2 semanas**, **2 meses**, **6 meses** o **1 año**. Debajo de cada una pone quién está libre esos días.\n\nCon **Poner sustitución** se abre la sustitución ya rellena: el vehículo, los días y el compañero que se queda. Solo tienes que elegir quién lo sustituye.\n\nSi el conductor y el ayudante faltan a la vez, por ejemplo porque se van juntos de vacaciones, no es una falta: el vehículo sale debajo como **parado**, y esos días no hace falta apuntar sus km. Si quieres que salga igualmente, pulsa **Que salga igualmente**.",
     },
     {
+      id: "plan",
+      since: "0.4.0",
+      target: "equipos-plan",
+      title: "Cómo sale cada vehículo",
+      body:
+        "Este cuadro es el resumen de todo: cada vehículo, cada día de trabajo, y cómo sale después de las ausencias y las sustituciones.\n\n**Completo** en verde; **Sin ayudante** en amarillo; **Sin conductor** en rojo; **Parado** si no va nadie. Debajo pone el motivo, por ejemplo «Pablo en 2215KZP»: si mueves a alguien para cubrir otro vehículo, aquí ves cómo se queda el suyo. La flecha quiere decir que ese día va con una sustitución.\n\nPasa el ratón por una casilla para ver quién va. Si pulsas una amarilla, roja o gris, se abre una sustitución para ese día. En la última fila salen los que están libres.",
+    },
+    {
       id: "lista",
       since: "0.2.0",
       target: "equipos-lista",

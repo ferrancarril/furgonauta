@@ -6,6 +6,7 @@ import type {
   Absence,
   AbsenceInput,
   Coverage,
+  DayPlan,
   Analytics,
   AppInfo,
   BackupStatus,
@@ -182,6 +183,8 @@ export const api = {
   listAbsences: (from: string, to: string) => invoke<Absence[]>("list_absences", { from, to }),
   /** Ausencias que nadie cubre en los equipos y trabajos especiales, y vehículos parados porque falta todo su equipo. */
   teamCoverage: (from: string, to: string) => invoke<Coverage>("team_coverage", { from, to }),
+  /** Cómo sale cada vehículo cada día: quién va, quién falta y por qué. */
+  teamPlan: (from: string, to: string) => invoke<DayPlan[]>("team_plan", { from, to }),
   createAbsence: (input: AbsenceInput) => invoke<Absence>("create_absence", { input }),
   updateAbsence: (id: number, input: AbsenceInput) => invoke<Absence>("update_absence", { id, input }),
   deleteAbsence: (id: number) => invoke<TrashId>("delete_absence", { id }),
