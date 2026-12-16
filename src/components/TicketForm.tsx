@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useRef, useState } from "react";
 import {
   Alert,
   Autocomplete,
@@ -20,7 +20,7 @@ import { IconPaperclip } from "@tabler/icons-react";
 
 import { api, errorMessage, type Payment, type Ticket, type TicketInput } from "../api";
 import { PHOTO_ACCEPT, preparePhoto } from "../lib/files";
-import { fmtPricePerLiter, todayIso } from "../lib/format";
+import { todayIso } from "../lib/format";
 import { showAllWhenChosen } from "../lib/suggest";
 import { CreatableSelect } from "./CreatableSelect";
 
@@ -36,11 +36,15 @@ interface FormValues {
   employeeId: string | null;
   amount: number | string;
   liters: number | string;
+  /** Euros por litro, con tres decimales como en el surtidor. Se guarda solo el importe y los litros. */
+  price: number | string;
   station: string;
   invoiceNumber: string;
   withInvoice: boolean;
   notes: string;
 }
+
+type Money = "amount" | "liters" | "price";
 
 /** Lo que se conserva al pulsar «Guardar y otro» para meter varios tickets seguidos. */
 export interface TicketDefaults {
@@ -88,6 +92,7 @@ export default function TicketForm({
           : null,
       amount: ticket ? ticket.amountCents / 100 : "",
       liters: ticket?.litersCentis != null ? ticket.litersCentis / 100 : "",
+      price: ticket?.litersCentis ? Math.round((ticket.amountCents / ticket.litersCentis) * 1000) / 1000 : "",
       station: ticket?.station ?? "",
       invoiceNumber: ticket?.invoiceNumber ?? "",
       withInvoice: ticket?.withInvoice ?? false,
@@ -102,11 +107,26 @@ export default function TicketForm({
   });
 
   const v = form.values;
-  const pricePerLiter = useMemo(() => {
-    const amount = Number(v.amount);
-    const liters = Number(v.liters);
-    return amount > 0 && liters > 0 ? Math.round((amount / liters) * 100) : null;
-  }, [v.amount, v.liters]);
+  // Importe, litros y precio: los dos últimos que se escriben mandan y el tercero se calcula. Lo
+  // normal es poner 50 € y el precio del surtidor, y que salgan los litros.
+  const lastTwo = useRef<Money[]>(ticket?.litersCentis ? ["amount", "liters"] : []);
+  const edit = (field: Money) => (value: number | string) => {
+    lastTwo.current = [field, ...lastTwo.current.filter((f) => f !== field)].slice(0, 2);
+    const next = { amount: v.amount, liters: v.liters, price: v.price, [field]: value };
+    form.setFieldValue(field, value);
+    const derived = (["amount", "liters", "price"] as const).find((f) => !lastTwo.current.includes(f));
+    if (lastTwo.current.length < 2 || !derived) return;
+    const [a, l, p] = [Number(next.amount), Number(next.liters), Number(next.price)];
+    const round = (x: number, digits: number) => Math.round(x * 10 ** digits) / 10 ** digits;
+    const value3 =
+      derived === "liters" ? (a > 0 && p > 0 ? round(a / p, 2) : "")
+      : derived === "amount" ? (l > 0 && p > 0 ? round(l * p, 2) : "")
+      : a > 0 && l > 0 ? round(a / l, 3) : "";
+    form.setFieldValue(derived, value3);
+  };
+  const derivedField = lastTwo.current.length === 2 ? (["amount", "liters", "price"] as const).find((f) => !lastTwo.current.includes(f)) : undefined;
+  const pricePerLiter = Number(v.price) > 0 ? Number(v.price) : null;
+  const calculated = "Calculado con los otros dos";
 
   async function save(values: FormValues, again: boolean) {
     setSaving(true);
@@ -211,7 +231,6 @@ export default function TicketForm({
         <SimpleGrid cols={3} style={{ alignItems: "end" }} data-tour="ticket-importe">
           <NumberInput
             label="Importe total"
-            description="IVA incluido"
             required
             thousandSeparator="."
             decimalSeparator=","
@@ -220,6 +239,8 @@ export default function TicketForm({
             hideControls
             suffix=" €"
             {...form.getInputProps("amount")}
+            onChange={edit("amount")}
+            description={derivedField === "amount" ? calculated : "IVA incluido"}
           />
           <NumberInput
             label="Litros"
@@ -230,13 +251,21 @@ export default function TicketForm({
             hideControls
             suffix=" l"
             {...form.getInputProps("liters")}
+            onChange={edit("liters")}
+            description={derivedField === "liters" ? calculated : " "}
           />
-          <TextInput
+          <NumberInput
             label="Precio por litro"
-            value={fmtPricePerLiter(pricePerLiter)}
-            readOnly
-            variant="filled"
-            error={pricePerLiter != null && (pricePerLiter < 50 || pricePerLiter > 500) ? "¿Litros bien escritos?" : undefined}
+            thousandSeparator="."
+            decimalSeparator=","
+            decimalScale={3}
+            allowNegative={false}
+            hideControls
+            suffix=" €/l"
+            {...form.getInputProps("price")}
+            onChange={edit("price")}
+            description={derivedField === "price" ? calculated : " "}
+            error={pricePerLiter != null && (pricePerLiter < 0.5 || pricePerLiter > 5) ? "¿Seguro? Revisa los litros o el precio" : undefined}
           />
         </SimpleGrid>
 

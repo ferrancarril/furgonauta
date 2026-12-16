@@ -67,7 +67,16 @@ export const chapter: TourChapter = {
       target: "ticket-importe",
       title: "Importe y litros",
       body:
-        "El **importe total**, con IVA, tal como sale en el ticket. Los **litros** no son obligatorios, pero sin ellos no se puede calcular el consumo.\n\nEl **precio por litro** se calcula solo. Si sale menos de 0,50 € o más de 5 €, te avisa: seguramente hay un número mal escrito.",
+        "El **importe total**, con IVA, tal como sale en el ticket. Los **litros** no son obligatorios, pero sin ellos no se puede calcular el consumo.\n\nSi el **precio por litro** sale menos de 0,50 € o más de 5 €, te avisa: seguramente hay un número mal escrito.",
+    },
+    {
+      id: "ticket-dos-de-tres",
+      since: "0.4.0",
+      modal: true,
+      target: "ticket-importe",
+      title: "Dos de los tres y el otro sale solo",
+      body:
+        "Escribe dos cualquiera de los tres (importe, litros o precio por litro) y el tercero se calcula solo.\n\nLo normal: si echaron 50 €, pon **50** en el importe y el **precio por litro** del surtidor, por ejemplo 1,459, y salen los litros. Si cambias uno, se recalcula el que no has tocado; debajo pone «Calculado con los otros dos».",
     },
     {
       id: "ticket-factura",
