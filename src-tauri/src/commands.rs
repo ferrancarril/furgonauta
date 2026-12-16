@@ -461,8 +461,8 @@ pub fn backup_status(state: State<AppState>) -> AppResult<BackupStatus> {
 
 /// Copia completa (.zip) en la ruta elegida por el usuario.
 #[tauri::command(async)]
-pub fn export_backup(state: State<AppState>, path: String) -> AppResult<ExportResult> {
-    backup::export_external(&*db(&state)?, &state.data_dir, Path::new(&path))
+pub fn export_backup(state: State<AppState>, path: String, closes: Option<String>) -> AppResult<ExportResult> {
+    backup::export_external(&*db(&state)?, &state.data_dir, Path::new(&path), closes.as_deref())
 }
 
 /// Restaura desde un archivo elegido por el usuario (.zip o .sqlite). Devuelve el nombre

@@ -6,6 +6,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use chrono::{Datelike, NaiveDate};
 use rusqlite::Connection;
 use serde::Serialize;
 use ts_rs::TS;
@@ -46,6 +47,10 @@ pub struct BackupStatus {
     pub external_path: Option<String>,
     /// Días desde la última copia en USB (None si nunca se ha hecho).
     pub days_since_external: Option<i64>,
+    /// Último mes («YYYY-MM») con su copia de cierre guardada en un USB.
+    pub monthly_last: Option<String>,
+    /// Mes («YYYY-MM») cuya copia de cierre falta, si falta.
+    pub monthly_due: Option<String>,
     pub backup_dir: String,
     pub local_copies: Vec<LocalCopy>,
 }
@@ -145,6 +150,8 @@ pub fn status(conn: &Connection, backup_dir: &Path) -> AppResult<BackupStatus> {
         external_last,
         external_path: settings::get(conn, settings::EXTERNAL_BACKUP_PATH)?,
         days_since_external,
+        monthly_last: settings::get(conn, settings::MONTHLY_BACKUP_LAST)?,
+        monthly_due: monthly_due(conn, today())?,
         backup_dir: backup_dir.to_string_lossy().into_owned(),
         local_copies,
     })
@@ -212,19 +219,53 @@ pub fn export_zip(conn: &Connection, data_dir: &Path, target: &Path) -> AppResul
     result
 }
 
+/// El mes que cierra la copia de cada mes: el anterior al de `today`.
+pub fn month_to_close(today: NaiveDate) -> NaiveDate {
+    today.with_day(1).unwrap_or(today) - chrono::Duration::days(1)
+}
+
+/// Mes («YYYY-MM») cuya copia de cierre falta: desde el día 1 se pide la del mes anterior, si ya
+/// había datos entonces y no se ha guardado todavía.
+pub fn monthly_due(conn: &Connection, today: NaiveDate) -> AppResult<Option<String>> {
+    let month = month_to_close(today).format("%Y-%m").to_string();
+    if settings::get(conn, settings::MONTHLY_BACKUP_LAST)?.is_some_and(|m| m >= month) {
+        return Ok(None);
+    }
+    let first = today.with_day(1).unwrap_or(today).format("%Y-%m-%d").to_string();
+    let had_data: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM vehicles WHERE created_at < ?1) OR EXISTS(SELECT 1 FROM employees WHERE created_at < ?1)",
+        [&first],
+        |r| r.get(0),
+    )?;
+    Ok(had_data.then_some(month))
+}
+
 /// Copia completa al destino elegido por el usuario (USB, carpeta…) y lo apunta como copia externa.
+/// Si es la copia de cierre de un mes (`closes`, «YYYY-MM»), lo apunta también.
 ///
 /// La fecha se anota *antes* de generar el archivo para que vaya dentro de la propia copia:
 /// si un día se restaura, la app sabrá que esos datos ya estaban a salvo en un USB.
-pub fn export_external(conn: &Connection, data_dir: &Path, target: &Path) -> AppResult<ExportResult> {
+pub fn export_external(conn: &Connection, data_dir: &Path, target: &Path, closes: Option<&str>) -> AppResult<ExportResult> {
     let previous = (
         settings::get(conn, settings::EXTERNAL_BACKUP_LAST)?,
         settings::get(conn, settings::EXTERNAL_BACKUP_PATH)?,
+        settings::get(conn, settings::MONTHLY_BACKUP_LAST)?,
     );
     settings::set(conn, settings::EXTERNAL_BACKUP_LAST, &chrono::Local::now().format("%Y-%m-%d %H:%M").to_string())?;
     settings::set(conn, settings::EXTERNAL_BACKUP_PATH, &target.to_string_lossy())?;
+    if let Some(month) = closes {
+        NaiveDate::parse_from_str(&format!("{month}-01"), "%Y-%m-%d")
+            .map_err(|_| AppError::validation("Mes de la copia no válido"))?;
+    }
+    if let Some(month) = closes {
+        settings::set(conn, settings::MONTHLY_BACKUP_LAST, month)?;
+    }
     export_zip(conn, data_dir, target).inspect_err(|_| {
-        for (key, value) in [(settings::EXTERNAL_BACKUP_LAST, &previous.0), (settings::EXTERNAL_BACKUP_PATH, &previous.1)] {
+        for (key, value) in [
+            (settings::EXTERNAL_BACKUP_LAST, &previous.0),
+            (settings::EXTERNAL_BACKUP_PATH, &previous.1),
+            (settings::MONTHLY_BACKUP_LAST, &previous.2),
+        ] {
             let _ = match value {
                 Some(v) => settings::set(conn, key, v),
                 None => settings::remove(conn, key),
@@ -395,6 +436,27 @@ mod tests {
     }
 
     #[test]
+    fn asks_for_the_closing_copy_of_last_month() {
+        let data = temp_dir("monthly");
+        let conn = db::open_in_memory().unwrap();
+        let d = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        // Sin datos de antes del mes, no hay nada que guardar.
+        assert_eq!(monthly_due(&conn, d("2026-12-03")).unwrap(), None);
+        crate::vehicles::create(&conn, crate::vehicles::tests::sample("1111AAA"), None).unwrap();
+        conn.execute("UPDATE vehicles SET created_at = '2026-10-20 09:00:00'", []).unwrap();
+        assert_eq!(month_to_close(d("2026-12-03")), d("2026-11-30"));
+        assert_eq!(monthly_due(&conn, d("2026-12-03")).unwrap().as_deref(), Some("2026-11"));
+
+        // Una copia normal no cuenta como la del mes; la de cierre sí, hasta el mes siguiente.
+        export_external(&conn, &data, &data.join("normal.zip"), None).unwrap();
+        assert_eq!(monthly_due(&conn, d("2026-12-03")).unwrap().as_deref(), Some("2026-11"));
+        export_external(&conn, &data, &data.join("cierre.zip"), Some("2026-11")).unwrap();
+        assert_eq!(monthly_due(&conn, d("2026-12-20")).unwrap(), None);
+        assert_eq!(monthly_due(&conn, d("2027-01-01")).unwrap().as_deref(), Some("2026-12"));
+        assert!(export_external(&conn, &data, &data.join("x.zip"), Some("noviembre")).is_err());
+    }
+
+    #[test]
     fn zip_backup_roundtrip_restores_data_and_attachments() {
         let data = temp_dir("restore-data");
         let copies = data.join("copias");
@@ -404,7 +466,7 @@ mod tests {
         fs::write(data.join("adjuntos/gastos/factura.pdf"), b"pdf original").unwrap();
 
         let usb = temp_dir("restore-usb").join("copia.zip");
-        let res = export_external(&conn, &data, &usb).unwrap();
+        let res = export_external(&conn, &data, &usb, None).unwrap();
         assert_eq!(res.files, 2);
         assert!(status(&conn, &copies).unwrap().days_since_external == Some(0));
 

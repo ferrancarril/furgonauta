@@ -420,7 +420,15 @@ export type BackupStatus = { dailyLast: string | null, dailyError: string | null
 /**
  * Días desde la última copia en USB (None si nunca se ha hecho).
  */
-daysSinceExternal: number | null, backupDir: string, localCopies: Array<LocalCopy>, };
+daysSinceExternal: number | null, 
+/**
+ * Último mes («YYYY-MM») con su copia de cierre guardada en un USB.
+ */
+monthlyLast: string | null, 
+/**
+ * Mes («YYYY-MM») cuya copia de cierre falta, si falta.
+ */
+monthlyDue: string | null, backupDir: string, localCopies: Array<LocalCopy>, };
 
 export type LocalCopy = { fileName: string, kind: "diaria" | "antes-de-actualizar" | "antes-de-restaurar", 
 /**

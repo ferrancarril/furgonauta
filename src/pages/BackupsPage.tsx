@@ -11,6 +11,7 @@ import {
   IconFolderOpen,
   IconRestore,
   IconTrash,
+  IconCalendarMonth,
   IconUsb,
 } from "@tabler/icons-react";
 import dayjs from "dayjs";
@@ -63,6 +64,9 @@ async function afterRestore(safety: string) {
   setTimeout(() => window.location.reload(), 1500);
 }
 
+/** «2026-11» → «noviembre de 2026». */
+const monthName = (key: string) => dayjs(`${key}-01`).format("MMMM [de] YYYY");
+
 function Backups() {
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -73,20 +77,22 @@ function Backups() {
   }, []);
   useEffect(load, [load]);
 
-  async function exportToUsb() {
+  // `closes`: el mes que cierra la copia de cada mes («YYYY-MM»), con su propio nombre de archivo
+  // para no confundirla con las demás.
+  async function exportToUsb(closes: string | null = null) {
     const path = await save({
-      title: "Guardar copia de seguridad",
-      defaultPath: `Furgonauta-copia-${dayjs().format("YYYY-MM-DD")}.zip`,
+      title: closes ? `Guardar la copia de cierre de ${monthName(closes)}` : "Guardar copia de seguridad",
+      defaultPath: closes ? `Furgonauta-cierre-${closes}.zip` : `Furgonauta-copia-${dayjs().format("YYYY-MM-DD")}.zip`,
       filters: [{ name: "Copia de seguridad", extensions: ["zip"] }],
     });
     if (!path) return;
     setBusy("export");
     setError(null);
     try {
-      const r = await api.exportBackup(path);
+      const r = await api.exportBackup(path, closes);
       notifications.show({
         color: "teal",
-        title: "Copia hecha",
+        title: closes ? `Copia de cierre de ${monthName(closes)} hecha` : "Copia hecha",
         message: `${r.files} archivos · ${fmtSize(r.sizeBytes)} en ${r.path}`,
         autoClose: 8000,
       });
@@ -148,6 +154,8 @@ function Backups() {
   if (!status) return error ? <Alert color="red">{error}</Alert> : <Loader />;
 
   const externalOld = status.daysSinceExternal == null || status.daysSinceExternal > 7;
+  // La copia de cada mes cierra el mes anterior.
+  const closingMonth = status.monthlyDue ?? dayjs().subtract(1, "month").format("YYYY-MM");
 
   return (
     <Stack gap="lg">
@@ -174,7 +182,7 @@ function Backups() {
               Última copia en USB: {fmtWhen(status.externalLast)}
             </Text>
           </Group>
-          <Button size="md" leftSection={<IconDatabaseExport size={18} />} onClick={exportToUsb} loading={busy === "export"} disabled={busy != null}>
+          <Button size="md" leftSection={<IconDatabaseExport size={18} />} onClick={() => exportToUsb()} loading={busy === "export"} disabled={busy != null}>
             Hacer copia en USB o carpeta…
           </Button>
           {status.externalPath && (
@@ -182,6 +190,37 @@ function Backups() {
               Última guardada en {status.externalPath}
             </Text>
           )}
+          <Stack gap={6} mt="lg" pt="md" style={{ borderTop: "1px solid var(--mantine-color-gray-3)" }} data-tour="copias-mes">
+            <Group gap={6}>
+              <IconCalendarMonth size={18} />
+              <Text fw={600}>Copia de cada mes</Text>
+              {status.monthlyDue ? (
+                <Badge color="orange" variant="light" tt="none">
+                  Falta la de {monthName(status.monthlyDue)}
+                </Badge>
+              ) : status.monthlyLast ? (
+                <Badge color="teal" variant="light" tt="none">
+                  Hecha la de {monthName(status.monthlyLast)}
+                </Badge>
+              ) : null}
+            </Group>
+            <Text size="sm">
+              A principio de mes, guarda una copia de cómo quedó todo el mes anterior, con su propio nombre (por ejemplo
+              «Furgonauta-cierre-{closingMonth}.zip»). Déjala en el USB <b>y no la borres</b>: así tienes una foto de cada mes por si
+              algún día hace falta ver cómo estaba algo.
+            </Text>
+            <Group>
+              <Button
+                variant={status.monthlyDue ? "filled" : "light"}
+                leftSection={<IconCalendarMonth size={18} />}
+                onClick={() => exportToUsb(closingMonth)}
+                loading={busy === "export"}
+                disabled={busy != null}
+              >
+                Hacer la copia de cierre de {monthName(closingMonth)}…
+              </Button>
+            </Group>
+          </Stack>
         </Card>
 
         <Card withBorder padding="lg" data-tour="copias-diaria">

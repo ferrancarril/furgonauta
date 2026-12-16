@@ -8,6 +8,8 @@ pub const DAILY_BACKUP_LAST: &str = "backup.daily.last";
 pub const DAILY_BACKUP_ERROR: &str = "backup.daily.error";
 pub const EXTERNAL_BACKUP_LAST: &str = "backup.external.last";
 pub const EXTERNAL_BACKUP_PATH: &str = "backup.external.path";
+/// Último mes («YYYY-MM») cuya copia de cierre se guardó en un USB.
+pub const MONTHLY_BACKUP_LAST: &str = "backup.monthly.last";
 
 pub fn get(conn: &Connection, key: &str) -> AppResult<Option<String>> {
     Ok(conn

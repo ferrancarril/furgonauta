@@ -205,7 +205,8 @@ export const api = {
 
   backupStatus: () => invoke<BackupStatus>("backup_status"),
   /** Copia completa (.zip) en la ruta elegida. */
-  exportBackup: (path: string) => invoke<ExportResult>("export_backup", { path }),
+  /** `closes`: el mes («YYYY-MM») que cierra, si es la copia de cada mes. */
+  exportBackup: (path: string, closes: string | null = null) => invoke<ExportResult>("export_backup", { path, closes }),
   /** Restaura desde un archivo; devuelve el nombre de la copia previa de seguridad. */
   restoreBackupFile: (path: string) => invoke<string>("restore_backup_file", { path }),
   restoreLocalCopy: (fileName: string) => invoke<string>("restore_local_copy", { fileName }),

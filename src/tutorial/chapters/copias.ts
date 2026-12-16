@@ -36,6 +36,15 @@ export const chapter: TourChapter = {
         "Esta es la importante. **Hacer copia en USB o carpeta…** guarda todo en un solo archivo: los datos, las fotos de tickets y facturas y los documentos. Guárdalo en un pendrive y, si el portátil se estropea, con ese archivo lo recuperas todo en otro ordenador.\n\nHazla a menudo, por ejemplo cada viernes, y guarda el pendrive fuera del portátil. Si pasan más de 7 días sin copia, el icono se pone naranja e **Inicio** te lo recuerda.",
     },
     {
+      id: "mes",
+      since: "0.4.0",
+      click: "copias-tab-copias",
+      target: "copias-mes",
+      title: "Una copia de cada mes",
+      body:
+        "Además, a principio de cada mes, guarda la **copia de cierre** del mes anterior con el botón de abajo. Lleva su propio nombre, por ejemplo «Furgonauta-cierre-2026-11», para no confundirla con las de cada semana.\n\nDéjala en el USB y no la borres: así tienes una foto de cómo estaba todo al acabar cada mes. Desde el día 1, **Inicio** te recuerda la que falte.",
+    },
+    {
       id: "recuperar",
       since: "0.2.0",
       click: "copias-tab-copias",

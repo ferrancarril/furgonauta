@@ -211,7 +211,21 @@ pub fn build(conn: &Connection, now: NaiveDate) -> AppResult<Dashboard> {
     let external_days = settings::get(conn, settings::EXTERNAL_BACKUP_LAST)?
         .and_then(|d| NaiveDate::parse_from_str(&d[..10.min(d.len())], DATE_FMT).ok())
         .map(|d| (now - d).num_days());
+    // La copia de cada mes: desde el día 1, la de cierre del mes anterior. Si falta, ese aviso
+    // basta (al hacerla, también cuenta como copia en USB).
+    let monthly = backup::monthly_due(conn, now)?;
+    if monthly.is_some() {
+        let closes = backup::month_to_close(now);
+        alerts.push(backup_alert(
+            "warning",
+            format!(
+                "Falta la copia de cierre de {} en el USB. Hazla en «Copias de seguridad» y guárdala aparte, sin borrarla: así siempre podrás ver cómo estaba todo a final de mes.",
+                MONTHS[closes.month0() as usize]
+            ),
+        ));
+    }
     match external_days {
+        _ if monthly.is_some() => {}
         None if !items.is_empty() => alerts.push(backup_alert(
             "warning",
             "Todavía no has hecho ninguna copia en un USB. Si el portátil se estropea, se perdería todo.".into(),
