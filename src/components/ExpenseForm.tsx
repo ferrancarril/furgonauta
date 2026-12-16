@@ -22,8 +22,10 @@ import { IconPaperclip } from "@tabler/icons-react";
 import { api, errorMessage, type Expense, type ExpenseCategory, type ExpenseInput, type Team } from "../api";
 import { PHOTO_ACCEPT, preparePhoto } from "../lib/files";
 import { todayIso } from "../lib/format";
+import { showAllWhenChosen } from "../lib/suggest";
 import { CATEGORY_OPTIONS, VEHICLE_CATEGORIES } from "../lib/labels";
 import type { Option } from "./TicketForm";
+import { CreatableSelect } from "./CreatableSelect";
 
 interface FormValues {
   expenseDate: string | null;
@@ -54,6 +56,7 @@ export default function ExpenseForm({
   suppliers,
   onSaved,
   onCancel,
+  onCreated,
 }: {
   expense: Expense | null;
   defaults?: ExpenseDefaults;
@@ -62,6 +65,8 @@ export default function ExpenseForm({
   suppliers: string[];
   onSaved: (again: ExpenseDefaults | null) => void;
   onCancel: () => void;
+  /** Tras dar de alta algo desde una de sus listas, para que la pantalla las recargue. */
+  onCreated?: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -186,7 +191,7 @@ export default function ExpenseForm({
         />
 
         <SimpleGrid cols={2} data-tour="gasto-vehiculo-trabajador">
-          <Select
+          <CreatableSelect create="vehiculo" onCreated={onCreated}
             label="Vehículo"
             description={
               v.category && VEHICLE_CATEGORIES.includes(v.category)
@@ -200,7 +205,7 @@ export default function ExpenseForm({
             clearable
             {...form.getInputProps("vehicleId")}
           />
-          <Select
+          <CreatableSelect create="trabajador" onCreated={onCreated}
             label={
               v.paidWithCash && !v.isRefund ? "Trabajador que lo pagó" : isFine ? "Conductor responsable" : "Trabajador (opcional)"
             }
@@ -230,7 +235,7 @@ export default function ExpenseForm({
         )}
 
         <SimpleGrid cols={2} data-tour="gasto-proveedor">
-          <Autocomplete label="Proveedor" placeholder="Taller, gestoría…" data={suppliers} {...form.getInputProps("supplier")} />
+          <Autocomplete label="Proveedor" placeholder="Taller, gestoría…" data={suppliers} filter={showAllWhenChosen} {...form.getInputProps("supplier")} />
           <TextInput label="Nº de factura" {...form.getInputProps("invoiceNumber")} />
         </SimpleGrid>
         <Group gap="xl" data-tour="gasto-casillas">

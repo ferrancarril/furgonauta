@@ -32,6 +32,13 @@ export const chapter: TourChapter = {
         "En todas las listas, al pulsar una fila se abre su ficha para verla o cambiarla. Los **tres puntos** del final de la fila tienen más opciones, como borrar.\n\nLas ventanas no se cierran al pulsar fuera, para que no pierdas lo escrito: ciérralas con **Cancelar** o con la cruz.",
     },
     {
+      id: "anadir-en-listas",
+      since: "0.4.0",
+      title: "Dar de alta sin salir de la ficha",
+      body:
+        "Si en una ficha tienes que elegir un vehículo, un trabajador o un cliente y todavía no está dado de alta, no hace falta salir.\n\nAbre la lista: la última opción es **Añadir…** (en azul). Se abre su ficha encima; al guardarla, queda elegido y sigues con lo que estabas haciendo.",
+    },
+    {
       id: "deshacer",
       since: "0.2.0",
       title: "Si te equivocas, se puede deshacer",

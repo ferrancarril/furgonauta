@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Alert, Button, Group, NumberInput, SegmentedControl, Select, SimpleGrid, Stack, TextInput } from "@mantine/core";
+import { Alert, Button, Group, NumberInput, SegmentedControl, SimpleGrid, Stack, TextInput } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
 import { useForm } from "@mantine/form";
 
 import { api, errorMessage, type CashKind } from "../api";
 import { todayIso } from "../lib/format";
 import type { Option } from "./TicketForm";
+import { CreatableSelect } from "./CreatableSelect";
 
 interface FormValues {
   employeeId: string | null;
@@ -23,12 +24,15 @@ export default function CashMovementForm({
   kind = "entrega",
   onSaved,
   onCancel,
+  onCreated,
 }: {
   employees: Option[];
   employeeId?: number;
   kind?: CashKind;
   onSaved: () => void;
   onCancel: () => void;
+  /** Tras dar de alta algo desde una de sus listas, para que la pantalla las recargue. */
+  onCreated?: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -78,7 +82,7 @@ export default function CashMovementForm({
           {...form.getInputProps("kind")}
         />
         <SimpleGrid cols={2}>
-          <Select label="Trabajador" data={employees} searchable selectFirstOptionOnChange required {...form.getInputProps("employeeId")} />
+          <CreatableSelect create="trabajador" onCreated={onCreated} label="Trabajador" data={employees} searchable selectFirstOptionOnChange required {...form.getInputProps("employeeId")} />
           <DateInput label="Fecha" valueFormat="DD/MM/YYYY" maxDate={todayIso()} required {...form.getInputProps("movementDate")} />
         </SimpleGrid>
         <div>

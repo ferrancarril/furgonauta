@@ -8,7 +8,6 @@ import {
   Group,
   NumberInput,
   SegmentedControl,
-  Select,
   SimpleGrid,
   Stack,
   Text,
@@ -22,6 +21,8 @@ import { IconPaperclip } from "@tabler/icons-react";
 import { api, errorMessage, type Payment, type Ticket, type TicketInput } from "../api";
 import { PHOTO_ACCEPT, preparePhoto } from "../lib/files";
 import { fmtPricePerLiter, todayIso } from "../lib/format";
+import { showAllWhenChosen } from "../lib/suggest";
+import { CreatableSelect } from "./CreatableSelect";
 
 export interface Option {
   value: string;
@@ -56,6 +57,7 @@ export default function TicketForm({
   stations,
   onSaved,
   onCancel,
+  onCreated,
 }: {
   ticket: Ticket | null;
   defaults?: TicketDefaults;
@@ -64,6 +66,8 @@ export default function TicketForm({
   stations: string[];
   onSaved: (again: TicketDefaults | null) => void;
   onCancel: () => void;
+  /** Tras dar de alta algo desde una de sus listas, para que la pantalla las recargue. */
+  onCreated?: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -157,7 +161,7 @@ export default function TicketForm({
             required
             {...form.getInputProps("ticketDate")}
           />
-          <Select
+          <CreatableSelect create="vehiculo" onCreated={onCreated}
             label="Vehículo"
             placeholder="Matrícula"
             data={vehicles}
@@ -185,7 +189,7 @@ export default function TicketForm({
           />
         </div>
 
-        <Select
+        <CreatableSelect create="trabajador" onCreated={onCreated}
           label={v.payment === "efectivo" ? "Trabajador que pagó" : "Trabajador (opcional)"}
           description={
             v.payment === "efectivo"
@@ -237,7 +241,7 @@ export default function TicketForm({
         </SimpleGrid>
 
         <SimpleGrid cols={2} data-tour="ticket-factura">
-          <Autocomplete label="Gasolinera" placeholder="Repsol Getafe…" data={stations} {...form.getInputProps("station")} />
+          <Autocomplete label="Gasolinera" placeholder="Repsol Getafe…" data={stations} filter={showAllWhenChosen} {...form.getInputProps("station")} />
           <TextInput label="Nº de factura" {...form.getInputProps("invoiceNumber")} />
         </SimpleGrid>
         <Checkbox

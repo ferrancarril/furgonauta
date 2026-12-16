@@ -8,7 +8,6 @@ import {
   Group,
   NumberInput,
   Paper,
-  Select,
   SimpleGrid,
   Stack,
   Text,
@@ -36,6 +35,7 @@ import {
 import { confirmAction } from "../lib/confirm";
 import { fmtEuros, todayIso } from "../lib/format";
 import { colorHex, fmtRate, INVOICE_COLORS, invoiceTotals, IRPF_CHOICES, lineAmount, suggestedInvoiceDate } from "../lib/invoices";
+import { CreatableSelect } from "./CreatableSelect";
 
 // ---------------------------------------------------------------------------
 // Líneas e impuestos
@@ -225,12 +225,15 @@ export function InvoiceForm({
   clients,
   onSaved,
   onCancel,
+  onCreated,
 }: {
   invoice: Invoice | null;
   issuers: Issuer[];
   clients: Client[];
   onSaved: (f: Invoice, issued: boolean) => void;
   onCancel: () => void;
+  /** Tras dar de alta algo desde una de sus listas, para que la pantalla las recargue. */
+  onCreated?: () => void;
 }) {
   const rect = invoice?.rectifiesId != null;
   const first = issuers.length === 1 ? issuers[0] : undefined;
@@ -315,7 +318,7 @@ export function InvoiceForm({
           </Alert>
         )}
         <SimpleGrid cols={2}>
-          <Select
+          <CreatableSelect create="emisor" onCreated={onCreated}
             label="Quién factura"
             data={issuers.map((i) => ({ value: String(i.id), label: i.name }))}
             required
@@ -324,7 +327,7 @@ export function InvoiceForm({
             {...form.getInputProps("issuerId")}
             onChange={pickIssuer}
           />
-          <Select
+          <CreatableSelect create="cliente" onCreated={onCreated}
             label="Cliente"
             data={clients.map((c) => ({ value: String(c.id), label: c.name }))}
             searchable
@@ -390,12 +393,15 @@ export function TemplateForm({
   clients,
   onSaved,
   onCancel,
+  onCreated,
 }: {
   template: InvoiceTemplate | null;
   issuers: Issuer[];
   clients: Client[];
   onSaved: () => void;
   onCancel: () => void;
+  /** Tras dar de alta algo desde una de sus listas, para que la pantalla las recargue. */
+  onCreated?: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -446,7 +452,7 @@ export function TemplateForm({
       <Stack>
         <TextInput label="Nombre de la plantilla" placeholder="Mensual · Grandes Almacenes" required data-autofocus {...form.getInputProps("name")} />
         <SimpleGrid cols={2}>
-          <Select
+          <CreatableSelect create="emisor" onCreated={onCreated}
             label="Quién factura"
             data={issuers.map((i) => ({ value: String(i.id), label: i.name }))}
             required
@@ -460,7 +466,7 @@ export function TemplateForm({
               }
             }}
           />
-          <Select
+          <CreatableSelect create="cliente" onCreated={onCreated}
             label="Cliente"
             data={clients.map((c) => ({ value: String(c.id), label: c.name }))}
             searchable
@@ -510,7 +516,7 @@ interface IssuerValues {
   footer: string;
 }
 
-export function IssuerForm({ issuer, onSaved, onCancel }: { issuer: Issuer | null; onSaved: () => void; onCancel: () => void }) {
+export function IssuerForm({ issuer, onSaved, onCancel }: { issuer: Issuer | null; onSaved: (saved: Issuer) => void; onCancel: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const form = useForm<IssuerValues>({
@@ -554,9 +560,8 @@ export function IssuerForm({ issuer, onSaved, onCancel }: { issuer: Issuer | nul
       footer: x.footer || null,
     };
     try {
-      if (issuer) await api.updateInvoiceIssuer(issuer.id, input);
-      else await api.createInvoiceIssuer(input);
-      onSaved();
+      const saved = issuer ? await api.updateInvoiceIssuer(issuer.id, input) : await api.createInvoiceIssuer(input);
+      onSaved(saved);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -644,7 +649,7 @@ export function IssuerForm({ issuer, onSaved, onCancel }: { issuer: Issuer | nul
 // Cliente
 // ---------------------------------------------------------------------------
 
-export function ClientForm({ client, onSaved, onCancel }: { client: Client | null; onSaved: () => void; onCancel: () => void }) {
+export function ClientForm({ client, onSaved, onCancel }: { client: Client | null; onSaved: (saved: Client) => void; onCancel: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const form = useForm<ClientInput & { taxId: string; address: string; email: string; notes: string }>({
@@ -669,9 +674,8 @@ export function ClientForm({ client, onSaved, onCancel }: { client: Client | nul
       notes: x.notes || null,
     };
     try {
-      if (client) await api.updateInvoiceClient(client.id, input);
-      else await api.createInvoiceClient(input);
-      onSaved();
+      const saved = client ? await api.updateInvoiceClient(client.id, input) : await api.createInvoiceClient(input);
+      onSaved(saved);
     } catch (e) {
       setError(errorMessage(e));
     } finally {

@@ -1,4 +1,4 @@
-import type { AbsenceKind, ContractType, ExpenseCategory, FuelType, Payment, Role } from "../api";
+import type { AbsenceKind, ContractType, DocumentOwner, ExpenseCategory, FuelType, Payment, Role } from "../api";
 
 export const FUEL_LABEL: Record<FuelType, string> = {
   diesel: "Diésel",
@@ -94,3 +94,50 @@ export const ABSENCE_COLOR: Record<AbsenceKind, string> = {
 
 export const toOptions = <T extends string>(labels: Record<T, string>) =>
   (Object.keys(labels) as T[]).map((value) => ({ value, label: labels[value] }));
+
+/** Tipos de documento que se proponen según de quién sea (en el vehículo, cada uno con su sitio). */
+export const DOCUMENT_TYPES: Record<DocumentOwner, string[]> = {
+  vehiculo: [
+    "Permiso de circulación",
+    "Ficha técnica",
+    "Contrato de renting",
+    "Contrato de leasing",
+    "Póliza de seguro",
+    "Tarjeta de transporte",
+    "Informe de ITV",
+    "Certificado del tacógrafo",
+    "Factura de compra",
+    "Contrato de financiación",
+    "Parte de accidente",
+    "Garantía",
+    "Otro",
+  ],
+  trabajador: [
+    "DNI / NIE",
+    "Carnet de conducir",
+    "CAP",
+    "Tarjeta de tacógrafo",
+    "Contrato de trabajo",
+    "Nómina",
+    "Reconocimiento médico",
+    "Formación (PRL, cursos…)",
+    "Entrega de EPIs y uniforme",
+    "Baja / parte médico",
+    "Finiquito",
+    "Otro",
+  ],
+  empresa: [
+    "Contrato con cliente",
+    "Autorización de transporte",
+    "Escrituras",
+    "CIF / NIF",
+    "Póliza de seguro",
+    "Seguro de mercancías",
+    "Prevención de riesgos laborales",
+    "Certificado de Hacienda",
+    "Certificado de la Seguridad Social",
+    "Contrato de alquiler (nave, local)",
+    "Licencias y permisos",
+    "Otro",
+  ],
+};

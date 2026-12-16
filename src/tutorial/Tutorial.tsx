@@ -536,7 +536,7 @@ export function TutorialProvider({
                     <Text span c="dimmed" size="sm">
                       {" — "}
                       {offer?.news
-                        .filter((n) => n.chapter.id === c.id)
+                        .filter((n) => n.chapter.id === c.id && !n.support)
                         .map((n) => n.title)
                         .join(", ")}
                     </Text>

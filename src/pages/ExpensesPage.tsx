@@ -55,7 +55,8 @@ export default function ExpensesPage({ intent }: { intent?: NavIntent }) {
 
   useEffect(load, [load]);
 
-  useEffect(() => {
+  // Las listas de vehículos y trabajadores; se recargan si se da de alta uno desde un formulario.
+  const loadOptions = useCallback(() => {
     Promise.all([api.listVehicles(true), api.listEmployees(true)])
       .then(([vs, es]) => {
         setVehicles(vs.map((v) => ({ value: String(v.id), label: v.active ? v.plate : `${v.plate} (de baja)` })));
@@ -63,6 +64,7 @@ export default function ExpensesPage({ intent }: { intent?: NavIntent }) {
       })
       .catch((e) => setError(errorMessage(e)));
   }, []);
+  useEffect(loadOptions, [loadOptions]);
 
   const filtered = useMemo(
     () =>
@@ -301,6 +303,7 @@ export default function ExpensesPage({ intent }: { intent?: NavIntent }) {
         {modal && (
           <ExpenseForm
             key={modal.key}
+            onCreated={loadOptions}
             expense={modal.expense}
             defaults={modal.defaults}
             vehicles={vehicles}

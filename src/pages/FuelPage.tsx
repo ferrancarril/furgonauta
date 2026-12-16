@@ -111,7 +111,8 @@ export default function FuelPage() {
     load();
   }, [load]);
 
-  useEffect(() => {
+  // Las listas de vehículos y trabajadores; se recargan si se da de alta uno desde un formulario.
+  const loadOptions = useCallback(() => {
     Promise.all([api.listVehicles(true), api.listEmployees(true)])
       .then(([vs, es]) => {
         setVehicles(vs.map((v) => ({ value: String(v.id), label: v.active ? v.plate : `${v.plate} (de baja)` })));
@@ -119,6 +120,7 @@ export default function FuelPage() {
       })
       .catch((e) => setError(errorMessage(e)));
   }, []);
+  useEffect(loadOptions, [loadOptions]);
 
   const stations = useMemo(
     () => [...new Set((tickets ?? []).map((t) => t.station).filter((s): s is string => !!s))].sort(),
@@ -478,6 +480,7 @@ export default function FuelPage() {
         {ticketModal && (
           <TicketForm
             key={ticketModal.key}
+            onCreated={loadOptions}
             ticket={ticketModal.ticket}
             defaults={ticketModal.defaults}
             vehicles={vehicles}
@@ -501,6 +504,7 @@ export default function FuelPage() {
       >
         {cashModal && (
           <CashMovementForm
+            onCreated={loadOptions}
             employees={employees}
             employeeId={cashModal.employeeId}
             kind={cashModal.kind}

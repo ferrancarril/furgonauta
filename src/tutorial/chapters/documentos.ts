@@ -34,6 +34,14 @@ export const chapter: TourChapter = {
         "Elige aquí la empresa, un vehículo o un trabajador para ver solo sus papeles. Con la **x** vuelves a verlos todos.\n\nDesde **Vehículos** y **Trabajadores**, la opción **Documentos** de cada uno te trae aquí con sus papeles ya filtrados.",
     },
     {
+      id: "filtros",
+      since: "0.4.0",
+      target: "documentos-filtros",
+      title: "Buscar entre muchos papeles",
+      body:
+        "Arriba eliges si quieres ver los de **Vehículos**, los de **Trabajadores** o los de la **Empresa**. Al lado puedes quedarte con un tipo, por ejemplo solo las pólizas, o con los que **ya han caducado** o **caducan pronto**.\n\nEn **Buscar** escribe cualquier palabra: un nombre, una matrícula o algo del título. Debajo dice cuántos salen, y **Quitar filtros** los vuelve a enseñar todos.",
+    },
+    {
       id: "lista",
       since: "0.2.0",
       target: "documentos-lista",
@@ -65,7 +73,7 @@ export const chapter: TourChapter = {
       target: "documentos-form-de-quien",
       title: "De quién es",
       body:
-        "De la empresa, de un vehículo o de un trabajador. Puedes escribir para buscar, por ejemplo una matrícula o un nombre.",
+        "De la empresa, de un vehículo o de un trabajador. Puedes escribir para buscar, por ejemplo una matrícula o un nombre. Si es de un vehículo o un trabajador nuevo, al final de la lista puedes darlo de alta.",
     },
     {
       id: "form-tipo",
@@ -74,7 +82,7 @@ export const chapter: TourChapter = {
       target: "documentos-form-tipo",
       title: "Qué documento es",
       body:
-        "Al escribir el tipo te propone los de siempre según de quién sea: para un vehículo, la póliza, la ITV o la tarjeta de transporte; para un trabajador, el DNI, el carnet o el CAP. Si no está, escríbelo tú.\n\nEl **título** es opcional, por si quieres distinguir dos parecidos, por ejemplo «Póliza 2026».",
+        "Elige el tipo de la lista, que cambia según de quién sea: para un vehículo, la póliza, la ITV o el contrato de renting; para un trabajador, el DNI, el carnet o el CAP. Puedes escribir para buscarlo. Si no está, elige **Otro**.\n\nEl **título** es opcional, por si quieres distinguir dos parecidos, por ejemplo «Póliza 2026».",
     },
     {
       id: "form-caduca",

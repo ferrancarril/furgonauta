@@ -16,11 +16,13 @@ import {
 } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
 import { useForm } from "@mantine/form";
+import { notifications } from "@mantine/notifications";
 import dayjs from "dayjs";
 
 import { api, errorMessage, type FuelType, type Ownership, type Vehicle, type VehicleInput, type VehicleKind } from "../api";
 import { fromCents, toCents } from "../lib/format";
 import { FUEL_LABEL, toOptions } from "../lib/labels";
+import VehicleDocuments, { documentSlots, savePendingDocs, type PendingDocs } from "./VehicleDocuments";
 
 interface FormValues {
   plate: string;
@@ -87,11 +89,12 @@ export default function VehicleForm({
   onCancel,
 }: {
   vehicle: Vehicle | null;
-  onSaved: () => void;
+  onSaved: (saved: Vehicle) => void;
   onCancel: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pendingDocs, setPendingDocs] = useState<PendingDocs>({});
 
   const form = useForm<FormValues>({
     initialValues: {
@@ -175,13 +178,28 @@ export default function VehicleForm({
       costsFrom: costsChanged ? values.costsFrom : null,
     };
     try {
+      let saved: Vehicle;
       if (vehicle) {
-        await api.updateVehicle(vehicle.id, input);
+        saved = await api.updateVehicle(vehicle.id, input);
       } else {
         const km = values.currentKm === "" ? null : Number(values.currentKm);
-        await api.createVehicle(input, km);
+        saved = await api.createVehicle(input, km);
       }
-      onSaved();
+      // Los papeles elegidos, solo los que siguen teniendo sitio (si se cambió de renting a propio, el
+      // contrato de renting ya no se pide).
+      const slots = documentSlots(values.ownership, values.financed, values.hasTachograph);
+      const failed = await savePendingDocs(
+        saved.id,
+        Object.fromEntries(Object.entries(pendingDocs).filter(([t]) => slots.includes(t))),
+      );
+      if (failed.length > 0)
+        notifications.show({
+          color: "red",
+          autoClose: false,
+          title: "El vehículo se ha guardado, pero algún documento no",
+          message: failed.join(". "),
+        });
+      onSaved(saved);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -321,6 +339,13 @@ export default function VehicleForm({
               : "Los de más de 3.500 kg. Si no lo lleva, no se pide la revisión ni se avisa de ella."
           }
           {...form.getInputProps("hasTachograph", { type: "checkbox" })}
+        />
+
+        <VehicleDocuments
+          vehicleId={vehicle?.id ?? null}
+          slots={documentSlots(v.ownership, v.financed, v.hasTachograph)}
+          pending={pendingDocs}
+          onChange={setPendingDocs}
         />
 
         {costsChanged && (

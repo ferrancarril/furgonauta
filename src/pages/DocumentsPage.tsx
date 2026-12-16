@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActionIcon,
   Alert,
-  Autocomplete,
   Badge,
   Button,
   Card,
@@ -11,6 +10,7 @@ import {
   Menu,
   Modal,
   Overlay,
+  SegmentedControl,
   Select,
   SimpleGrid,
   Stack,
@@ -25,59 +25,15 @@ import { notifications } from "@mantine/notifications";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { IconDots, IconExternalLink, IconFileDescription, IconFolderOpen, IconPaperclip, IconPencil, IconPlus, IconTrash, IconUpload } from "@tabler/icons-react";
+import { IconDots, IconExternalLink, IconFileDescription, IconFolderOpen, IconPaperclip, IconPencil, IconPlus, IconSearch, IconTrash, IconUpload } from "@tabler/icons-react";
 import dayjs from "dayjs";
 
 import { api, errorMessage, type Document, type DocumentInput, type DocumentOwner } from "../api";
 import type { NavIntent } from "../App";
 import { fmtDate } from "../lib/format";
+import { CreatableSelect } from "../components/CreatableSelect";
+import { DOCUMENT_TYPES } from "../lib/labels";
 import { deleteWithUndo } from "../lib/undo";
-
-const TYPES: Record<DocumentOwner, string[]> = {
-  vehiculo: [
-    "Permiso de circulación",
-    "Ficha técnica",
-    "Contrato de renting",
-    "Contrato de leasing",
-    "Póliza de seguro",
-    "Tarjeta de transporte",
-    "Informe de ITV",
-    "Certificado del tacógrafo",
-    "Factura de compra",
-    "Contrato de financiación",
-    "Parte de accidente",
-    "Garantía",
-    "Otro",
-  ],
-  trabajador: [
-    "DNI / NIE",
-    "Carnet de conducir",
-    "CAP",
-    "Tarjeta de tacógrafo",
-    "Contrato de trabajo",
-    "Nómina",
-    "Reconocimiento médico",
-    "Formación (PRL, cursos…)",
-    "Entrega de EPIs y uniforme",
-    "Baja / parte médico",
-    "Finiquito",
-    "Otro",
-  ],
-  empresa: [
-    "Contrato con cliente",
-    "Autorización de transporte",
-    "Escrituras",
-    "CIF / NIF",
-    "Póliza de seguro",
-    "Seguro de mercancías",
-    "Prevención de riesgos laborales",
-    "Certificado de Hacienda",
-    "Certificado de la Seguridad Social",
-    "Contrato de alquiler (nave, local)",
-    "Licencias y permisos",
-    "Otro",
-  ],
-};
 
 type Option = { value: string; label: string; group: string };
 
@@ -96,6 +52,7 @@ function DocumentForm({
   owners,
   onSaved,
   onCancel,
+  onCreated,
 }: {
   doc: Document | null;
   initialOwner: string | null;
@@ -103,6 +60,8 @@ function DocumentForm({
   owners: Option[];
   onSaved: () => void;
   onCancel: () => void;
+  /** Tras dar de alta un vehículo o un trabajador desde la lista, para recargarla. */
+  onCreated?: () => void;
 }) {
   const [owner, setOwner] = useState<string | null>(doc ? ownerKey(doc.ownerType, doc.ownerId) : initialOwner);
   const [docType, setDocType] = useState(doc?.docType ?? "");
@@ -113,6 +72,8 @@ function DocumentForm({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ownerType = owner ? parseOwner(owner).ownerType : "empresa";
+  // Una lista cerrada, como las demás; si un documento antiguo tiene otro tipo, se conserva.
+  const types = docType && !DOCUMENT_TYPES[ownerType].includes(docType) ? [docType, ...DOCUMENT_TYPES[ownerType]] : DOCUMENT_TYPES[ownerType];
 
   async function pick() {
     const path = await open({ title: "Elegir el documento", multiple: false, directory: false });
@@ -148,7 +109,10 @@ function DocumentForm({
           </Text>
         </Group>
       )}
-      <Select
+      <CreatableSelect
+        create={["vehiculo", "trabajador"]}
+        toValue={(kind, id) => ownerKey(kind as DocumentOwner, id)}
+        onCreated={onCreated}
         label="¿De quién es?"
         data={groupOptions(owners)}
         value={owner}
@@ -158,7 +122,14 @@ function DocumentForm({
         wrapperProps={{ "data-tour": "documentos-form-de-quien" }}
       />
       <SimpleGrid cols={2} data-tour="documentos-form-tipo">
-        <Autocomplete label="Tipo de documento" data={TYPES[ownerType]} value={docType} onChange={setDocType} required />
+        <Select
+          label="Tipo de documento"
+          data={types}
+          value={docType || null}
+          onChange={(t) => setDocType(t ?? "")}
+          searchable
+          required
+        />
         <TextInput label="Título (opcional)" placeholder="Póliza Mapfre 2026" value={title} onChange={(e) => setTitle(e.currentTarget.value)} />
       </SimpleGrid>
       <DateInput
@@ -184,6 +155,31 @@ function DocumentForm({
   );
 }
 
+type Expiry = "caducados" | "pronto" | "vigentes" | "sin-fecha";
+type Sort = "quien" | "recientes" | "caducidad";
+
+/** Cómo va la caducidad de un documento: caducado, caduca en 30 días, vigente o sin fecha. */
+function expiryOf(d: Document): Expiry {
+  if (!d.expiresOn) return "sin-fecha";
+  const days = dayjs(d.expiresOn).diff(dayjs().startOf("day"), "day");
+  return days < 0 ? "caducados" : days <= 30 ? "pronto" : "vigentes";
+}
+
+/** Para buscar sin que importen las mayúsculas ni las tildes. */
+const normalize = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+
+function sortDocs(list: Document[], sort: Sort): Document[] {
+  if (sort === "recientes") return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // Por caducidad: primero lo que caduca antes; los que no tienen fecha, al final.
+  if (sort === "caducidad")
+    return [...list].sort((a, b) => (a.expiresOn ?? "9999").localeCompare(b.expiresOn ?? "9999"));
+  return list;
+}
+
 function groupOptions(owners: Option[]) {
   const groups = new Map<string, { value: string; label: string }[]>();
   owners.forEach((o) => groups.set(o.group, [...(groups.get(o.group) ?? []), { value: o.value, label: o.label }]));
@@ -196,6 +192,14 @@ export default function DocumentsPage({ intent }: { intent?: NavIntent }) {
   const [filter, setFilter] = useState<string | null>(
     intent?.vehicleId != null ? `vehiculo:${intent.vehicleId}` : intent?.employeeId != null ? `trabajador:${intent.employeeId}` : null,
   );
+  // Más filtros, para cuando haya muchos: de qué grupo, qué tipo, cómo va la caducidad y un buscador.
+  const [group, setGroup] = useState<"todos" | DocumentOwner>(
+    intent?.vehicleId != null ? "vehiculo" : intent?.employeeId != null ? "trabajador" : "todos",
+  );
+  const [docType, setDocType] = useState<string | null>(null);
+  const [expiry, setExpiry] = useState<Expiry | null>(null);
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<Sort>("quien");
   const [modal, setModal] = useState<{ doc: Document | null; file: string | null; key: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -205,7 +209,8 @@ export default function DocumentsPage({ intent }: { intent?: NavIntent }) {
   }, []);
   useEffect(load, [load]);
 
-  useEffect(() => {
+  // Las listas de vehículos y trabajadores; se recargan si se da de alta uno desde un formulario.
+  const loadOptions = useCallback(() => {
     Promise.all([api.listVehicles(true), api.listEmployees(true)])
       .then(([vs, es]) =>
         setOwners([
@@ -216,6 +221,7 @@ export default function DocumentsPage({ intent }: { intent?: NavIntent }) {
       )
       .catch((e) => setError(errorMessage(e)));
   }, []);
+  useEffect(loadOptions, [loadOptions]);
 
   // Arrastrar un archivo a la ventana abre el formulario con ese archivo.
   useEffect(() => {
@@ -233,10 +239,31 @@ export default function DocumentsPage({ intent }: { intent?: NavIntent }) {
     };
   }, []);
 
-  const shown = useMemo(
-    () => (docs ?? []).filter((d) => !filter || ownerKey(d.ownerType, d.ownerId) === filter),
-    [docs, filter],
+  const inGroup = useCallback((t: DocumentOwner) => group === "todos" || t === group, [group]);
+  const typeOptions = useMemo(
+    () => [...new Set((docs ?? []).filter((d) => inGroup(d.ownerType)).map((d) => d.docType))].sort((a, b) => a.localeCompare(b, "es")),
+    [docs, inGroup],
   );
+  const shown = useMemo(() => {
+    const words = normalize(search).split(/\s+/).filter(Boolean);
+    const list = (docs ?? []).filter(
+      (d) =>
+        inGroup(d.ownerType) &&
+        (!filter || ownerKey(d.ownerType, d.ownerId) === filter) &&
+        (!docType || d.docType === docType) &&
+        (!expiry || expiryOf(d) === expiry) &&
+        words.every((w) => normalize([d.ownerName, d.docType, d.title, d.originalName, d.notes].join(" ")).includes(w)),
+    );
+    return sortDocs(list, sort);
+  }, [docs, inGroup, filter, docType, expiry, search, sort]);
+  const filtered = group !== "todos" || filter != null || docType != null || expiry != null || search.trim() !== "";
+  const clearFilters = () => {
+    setGroup("todos");
+    setFilter(null);
+    setDocType(null);
+    setExpiry(null);
+    setSearch("");
+  };
 
   async function openDoc(d: Document) {
     try {
@@ -278,16 +305,90 @@ export default function DocumentsPage({ intent }: { intent?: NavIntent }) {
 
       {error && <Alert color="red">{error}</Alert>}
 
-      <Select
-        placeholder="Todos los documentos"
-        data={groupOptions(owners)}
-        value={filter}
-        onChange={setFilter}
-        clearable
-        searchable
-        w={320}
-        wrapperProps={{ "data-tour": "documentos-filtro" }}
-      />
+      <Stack gap="sm" data-tour="documentos-filtros">
+        <Group gap="sm" align="flex-end">
+          <SegmentedControl
+            value={group}
+            onChange={(g) => {
+              setGroup(g as typeof group);
+              // Si lo elegido ya no es de este grupo, se quita.
+              if (filter && g !== "todos" && !filter.startsWith(g)) setFilter(null);
+              setDocType(null);
+            }}
+            data={[
+              { value: "todos", label: "Todos" },
+              { value: "vehiculo", label: "Vehículos" },
+              { value: "trabajador", label: "Trabajadores" },
+              { value: "empresa", label: "Empresa" },
+            ]}
+          />
+          {group !== "empresa" && (
+            <Select
+              placeholder={group === "vehiculo" ? "Todos los vehículos" : group === "trabajador" ? "Todos los trabajadores" : "De todos"}
+              data={groupOptions(owners.filter((o) => (group === "todos" ? true : o.value.startsWith(group))))}
+              value={filter}
+              onChange={setFilter}
+              clearable
+              searchable
+              w={260}
+              wrapperProps={{ "data-tour": "documentos-filtro" }}
+            />
+          )}
+          <Select
+            placeholder="Todos los tipos"
+            data={typeOptions}
+            value={docType}
+            onChange={setDocType}
+            clearable
+            searchable
+            w={240}
+          />
+          <Select
+            placeholder="Cualquier caducidad"
+            data={[
+              { value: "caducados", label: "Caducados" },
+              { value: "pronto", label: "Caducan en 30 días" },
+              { value: "vigentes", label: "En vigor" },
+              { value: "sin-fecha", label: "Sin fecha de caducidad" },
+            ]}
+            value={expiry}
+            onChange={(e) => setExpiry(e as Expiry | null)}
+            clearable
+            w={220}
+          />
+        </Group>
+        <Group gap="sm" align="center">
+          <TextInput
+            placeholder="Buscar por nombre, matrícula, título, archivo o notas"
+            leftSection={<IconSearch size={16} />}
+            value={search}
+            onChange={(e) => setSearch(e.currentTarget.value)}
+            w={420}
+          />
+          <Select
+            data={[
+              { value: "quien", label: "Ordenar por de quién es" },
+              { value: "recientes", label: "Los últimos añadidos primero" },
+              { value: "caducidad", label: "Los que caducan antes primero" },
+            ]}
+            value={sort}
+            onChange={(s) => s && setSort(s as Sort)}
+            allowDeselect={false}
+            w={280}
+            aria-label="Orden"
+          />
+          {docs && (
+            <Text size="sm" c="dimmed">
+              {filtered ? `${shown.length} de ${docs.length} documentos` : `${docs.length} documentos`}
+            </Text>
+          )}
+          {filtered && (
+            <Button variant="subtle" onClick={clearFilters}>
+              Quitar filtros
+            </Button>
+          )}
+        </Group>
+      </Stack>
 
       <Card withBorder padding={0} data-tour="documentos-lista">
         {docs === null ? (
@@ -297,10 +398,16 @@ export default function DocumentsPage({ intent }: { intent?: NavIntent }) {
         ) : shown.length === 0 ? (
           <Stack align="center" p="xl" gap="xs">
             <IconFileDescription size={40} stroke={1.2} color="var(--mantine-color-dimmed)" />
-            <Text c="dimmed">No hay documentos{filter ? " de este" : ""} todavía.</Text>
-            <Button variant="light" onClick={() => setModal({ doc: null, file: null, key: Date.now() })}>
-              Añadir el primero
-            </Button>
+            <Text c="dimmed">{filtered ? "Ningún documento cumple estos filtros." : "No hay documentos todavía."}</Text>
+            {filtered ? (
+              <Button variant="light" onClick={clearFilters}>
+                Quitar los filtros
+              </Button>
+            ) : (
+              <Button variant="light" onClick={() => setModal({ doc: null, file: null, key: Date.now() })}>
+                Añadir el primero
+              </Button>
+            )}
           </Stack>
         ) : (
           <Table.ScrollContainer minWidth={800}>
@@ -394,6 +501,7 @@ export default function DocumentsPage({ intent }: { intent?: NavIntent }) {
         {modal && (
           <DocumentForm
             key={modal.key}
+            onCreated={loadOptions}
             doc={modal.doc}
             initialOwner={filter}
             initialFile={modal.file}

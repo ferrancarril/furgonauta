@@ -43,4 +43,6 @@ export interface RunStep extends TourStep {
   chapter: TourChapter;
   /** Último paso de un apartado que va entero en esta tanda: al pasarlo, el apartado cuenta como visto. */
   lastOfChapter: boolean;
+  /** No es novedad: abre o cierra el formulario de un paso nuevo que va dentro de él. */
+  support?: boolean;
 }

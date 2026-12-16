@@ -9,7 +9,6 @@ import {
   Loader,
   Menu,
   Modal,
-  Select,
   SimpleGrid,
   Stack,
   Switch,
@@ -36,7 +35,10 @@ import {
 import {
   api,
   errorMessage,
+  type Absence,
   type EmployeeListItem,
+  type Coverage,
+  type Gap,
   type SpecialJob,
   type Team,
   type TeamInput,
@@ -46,6 +48,10 @@ import SpecialJobs from "../components/SpecialJobs";
 import { fmtDate, todayIso } from "../lib/format";
 import { coveredBy, peopleOn, vehiclesOn } from "../lib/teams";
 import { deleteWithUndo } from "../lib/undo";
+import { CreatableSelect } from "../components/CreatableSelect";
+import TeamGaps from "../components/TeamGaps";
+import { ABSENCE_LABEL } from "../lib/labels";
+import dayjs from "dayjs";
 
 type Kind = Team["kind"];
 
@@ -64,20 +70,31 @@ function TeamForm({
   team,
   kind,
   vehicleId,
+  prefill,
+  free,
+  absences,
   teams,
   vehicles,
   employees,
   onSaved,
   onCancel,
+  onCreated,
 }: {
   team: Team | null;
   kind: Kind;
   vehicleId?: number;
+  /** Valores de partida (p. ej. al tapar una ausencia). */
+  prefill?: Partial<FormValues>;
+  /** Quién está libre esos días, para señalarlo en las listas. */
+  free?: number[];
+  absences: Absence[];
   teams: Team[];
   vehicles: VehicleListItem[];
   employees: EmployeeListItem[];
   onSaved: () => void;
   onCancel: () => void;
+  /** Tras dar de alta algo desde una de sus listas, para que la pantalla las recargue. */
+  onCreated?: () => void;
 }) {
   const substitution = kind === "sustitucion";
   const [error, setError] = useState<string | null>(null);
@@ -90,6 +107,7 @@ function TeamForm({
       startDate: team?.startDate ?? todayIso(),
       endDate: team?.endDate ?? null,
       notes: team?.notes ?? "",
+      ...prefill,
     },
     validate: {
       vehicleId: (v) => (v ? null : "Elige el vehículo"),
@@ -111,13 +129,24 @@ function TeamForm({
     teams.filter((t) => t.id !== team?.id),
     day,
   );
+  // Y quién falta esos días, para no poner de sustituto a alguien que tampoco está.
+  const last = form.values.endDate ?? day;
+  const away = new Map(
+    absences.filter((a) => a.startDate <= last && a.endDate >= day).map((a) => [a.employeeId, ABSENCE_LABEL[a.kind].toLowerCase()]),
+  );
   const people = employees
     .filter((e) => e.active)
     .map((e) => {
       const t = where.get(e.id);
-      const label = t ? `${e.name} (${day === todayIso() ? "ahora" : "ese día"} en ${t.plate})` : e.name;
-      return { value: String(e.id), label };
-    });
+      const notes = [
+        away.has(e.id) ? `${away.get(e.id)} esos días` : null,
+        t ? `${day === todayIso() ? "ahora" : "ese día"} en ${t.plate}` : null,
+        !t && !away.has(e.id) && free?.includes(e.id) ? "libre esos días" : null,
+      ].filter(Boolean);
+      return { value: String(e.id), label: notes.length ? `${e.name} (${notes.join(", ")})` : e.name };
+    })
+    // Primero los libres, para tapar una ausencia.
+    .sort((a, b) => Number(b.label.endsWith("(libre esos días)")) - Number(a.label.endsWith("(libre esos días)")));
   // Al editar un equipo antiguo puede haber alguien que ya no está.
   if (team) {
     for (const [id, name] of [
@@ -127,6 +156,16 @@ function TeamForm({
       if (id != null && !people.some((p) => p.value === String(id))) people.push({ value: String(id), label: `${name} (ya no está)` });
     }
   }
+  // En una sustitución, quien se trae de otro vehículo deja ese vehículo sin él esos días.
+  const leftBehind = substitution
+    ? [form.values.driverId, form.values.helperId].flatMap((value) => {
+        const t = value ? where.get(Number(value)) : undefined;
+        if (!t || String(t.vehicleId) === form.values.vehicleId) return [];
+        const name = employees.find((e) => String(e.id) === value)?.name ?? "";
+        const role = t.driverId === Number(value) ? "conductor" : "ayudante";
+        return [`${t.plate} se queda sin ${role} esos días, porque ${name} va en esta sustitución.`];
+      })
+    : [];
   const vehicleOptions = vehicles.filter((x) => x.active).map((x) => ({ value: String(x.id), label: x.plate }));
   if (team && !vehicleOptions.some((o) => o.value === String(team.vehicleId))) {
     vehicleOptions.push({ value: String(team.vehicleId), label: `${team.plate} (retirado)` });
@@ -164,10 +203,10 @@ function TeamForm({
             vehículo y las personas que elijas salen de su equipo, y al terminar todo vuelve a estar como antes.
           </Text>
         )}
-        <Select label="Vehículo" data={vehicleOptions} searchable required {...form.getInputProps("vehicleId")} />
+        <CreatableSelect create="vehiculo" onCreated={onCreated} label="Vehículo" data={vehicleOptions} searchable required {...form.getInputProps("vehicleId")} />
         <SimpleGrid cols={2} data-tour="equipos-form-personas">
-          <Select label="Conductor" data={people} searchable required {...form.getInputProps("driverId")} />
-          <Select label="Ayudante" data={people} searchable clearable {...form.getInputProps("helperId")} />
+          <CreatableSelect create="trabajador" onCreated={onCreated} label="Conductor" data={people} searchable required {...form.getInputProps("driverId")} />
+          <CreatableSelect create="trabajador" onCreated={onCreated} label="Ayudante" data={people} searchable clearable {...form.getInputProps("helperId")} />
         </SimpleGrid>
         <SimpleGrid cols={2} data-tour="equipos-form-fechas">
           <DateInput label={substitution ? "Primer día" : "Desde"} valueFormat="DD/MM/YYYY" required {...form.getInputProps("startDate")} />
@@ -181,6 +220,15 @@ function TeamForm({
             {...form.getInputProps("endDate")}
           />
         </SimpleGrid>
+        {leftBehind.length > 0 && (
+          <Alert color="yellow" p="xs">
+            {leftBehind.map((w) => (
+              <Text key={w} size="sm">
+                {w}
+              </Text>
+            ))}
+          </Alert>
+        )}
         <TextInput
           label="Notas"
           placeholder={substitution ? "Por ejemplo: vacaciones de Ana" : undefined}
@@ -213,8 +261,36 @@ export default function TeamsPage() {
   const [employees, setEmployees] = useState<EmployeeListItem[]>([]);
   const [showPast, setShowPast] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [modal, setModal] = useState<{ team: Team | null; kind: Kind; vehicleId?: number } | null>(null);
+  const [modal, setModal] = useState<{
+    team: Team | null;
+    kind: Kind;
+    vehicleId?: number;
+    prefill?: Partial<FormValues>;
+    free?: number[];
+  } | null>(null);
   const [ending, setEnding] = useState<{ team: Team; date: string | null } | null>(null);
+  const [coverage, setCoverage] = useState<Coverage | null>(null);
+  const gaps = coverage?.gaps ?? null;
+  const [horizon, setHorizon] = useState("60");
+  const [absences, setAbsences] = useState<Absence[]>([]);
+
+  const loadGaps = useCallback(async () => {
+    const from = todayIso();
+    try {
+      const [g, a] = await Promise.all([
+        api.teamCoverage(from, dayjs(from).add(Number(horizon), "day").format("YYYY-MM-DD")),
+        api.listAbsences(dayjs(from).subtract(1, "month").format("YYYY-MM-DD"), dayjs(from).add(1, "year").format("YYYY-MM-DD")),
+      ]);
+      setCoverage(g);
+      setAbsences(a);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, [horizon]);
+
+  useEffect(() => {
+    loadGaps();
+  }, [loadGaps]);
 
   const load = useCallback(async () => {
     setError(null);
@@ -238,6 +314,35 @@ export default function TeamsPage() {
     load();
   }, [load]);
 
+  const reload = () => {
+    load();
+    loadGaps();
+  };
+
+  // Tapar una ausencia: una sustitución esos días con el compañero que se queda; si quien falta
+  // ya es el sustituto, se abre esa sustitución para cambiarlo.
+  function cover(g: Gap) {
+    if (g.teamKind === "sustitucion") {
+      const t = (teams ?? []).find((x) => x.id === g.teamId);
+      if (t) setModal({ team: t, kind: "sustitucion", free: g.available.map((p) => p.id) });
+      return;
+    }
+    const partner = g.partnerId != null ? String(g.partnerId) : null;
+    setModal({
+      team: null,
+      kind: "sustitucion",
+      free: g.available.map((p) => p.id),
+      prefill: {
+        vehicleId: g.vehicleId != null ? String(g.vehicleId) : null,
+        driverId: g.role === "ayudante" ? partner : null,
+        helperId: g.role === "conductor" ? partner : null,
+        startDate: g.startDate,
+        endDate: g.endDate,
+        notes: `${ABSENCE_LABEL[g.absenceKind]} de ${g.employeeName}`,
+      },
+    });
+  }
+
   const today = todayIso();
   const all = teams ?? [];
   const fixed = all.filter((t) => t.kind === "fijo");
@@ -254,6 +359,12 @@ export default function TeamsPage() {
     (e) => (e.role === "conductor" || e.role === "ayudante") && !jobOfPerson.has(e.id) && !personToday.has(e.id),
   );
   const absentById = new Map(employees.filter((e) => e.absentToday).map((e) => [e.id, e.absentToday]));
+  // Quién falta hoy en un equipo sin nadie que lo cubra (equipo-persona).
+  const uncoveredToday = new Set(
+    (gaps ?? []).filter((g) => g.teamId != null && g.startDate <= today).map((g) => `${g.teamId}-${g.employeeId}`),
+  );
+  // Vehículos parados hoy porque falta todo su equipo.
+  const parkedToday = new Set((coverage?.parked ?? []).filter((p) => p.startDate <= today).map((p) => p.vehicleId));
 
   async function endTeam() {
     if (!ending?.date) return;
@@ -261,14 +372,14 @@ export default function TeamsPage() {
       await api.endTeam(ending.team.id, ending.date);
       notifications.show({ color: "teal", message: `Equipo de ${ending.team.plate} terminado` });
       setEnding(null);
-      load();
+      reload();
     } catch (e) {
       notifications.show({ color: "red", message: errorMessage(e) });
     }
   }
 
   async function remove(t: Team) {
-    await deleteWithUndo(() => api.deleteTeam(t.id), t.kind === "sustitucion" ? "Sustitución" : "Equipo", load);
+    await deleteWithUndo(() => api.deleteTeam(t.id), t.kind === "sustitucion" ? "Sustitución" : "Equipo", reload);
   }
 
   // Las marcas de «hoy» (ausente, prestado a otro vehículo, en un trabajo especial) solo en los
@@ -288,6 +399,13 @@ export default function TeamsPage() {
           <Badge size="xs" color="orange" variant="light">
             {absent === "vacaciones" ? "de vacaciones" : absent === "baja" ? "de baja" : "ausente"}
           </Badge>
+        )}
+        {absent && uncoveredToday.has(`${t.id}-${id}`) && (
+          <Tooltip label="Falta hoy y nadie lo sustituye. Mira «Ausencias sin cubrir», arriba.">
+            <Badge size="xs" color="red" variant="filled" tt="none">
+              sin sustituto
+            </Badge>
+          </Tooltip>
         )}
         {!absent && lent && (
           <Badge size="xs" color="yellow" variant="light" tt="none">
@@ -371,6 +489,16 @@ export default function TeamsPage() {
 
       {error && <Alert color="red">{error}</Alert>}
 
+      <TeamGaps gaps={gaps} parked={coverage?.parked ?? []} horizon={horizon} onHorizon={setHorizon} onCover={cover}
+        onSendOut={(p) =>
+          setModal({
+            team: null,
+            kind: "sustitucion",
+            prefill: { vehicleId: String(p.vehicleId), startDate: p.startDate, endDate: p.endDate, notes: `Sale aunque falta su equipo` },
+          })
+        }
+      />
+
       {(vehiclesWithout.length > 0 || peopleWithout.length > 0) && teams && (
         <SimpleGrid cols={2} data-tour="equipos-sin-equipo">
           <Card withBorder padding="md">
@@ -440,6 +568,13 @@ export default function TeamsPage() {
                         <Text fw={600} ff="monospace" size="sm">
                           {t.plate}
                         </Text>
+                        {parkedToday.has(t.vehicleId) && !vehicleTaken && (
+                          <Tooltip label="Hoy faltan el conductor y el ayudante: el vehículo no sale">
+                            <Badge size="xs" color="gray" variant="light" tt="none">
+                              Parado hoy
+                            </Badge>
+                          </Tooltip>
+                        )}
                         {vehicleTaken && (
                           <Tooltip label="Hoy lo lleva una sustitución; mañana o al terminar vuelve este equipo">
                             <Badge size="xs" color="yellow" variant="light" tt="none">
@@ -519,7 +654,7 @@ export default function TeamsPage() {
         </Stack>
       )}
 
-      {teams && <SpecialJobs jobs={jobs} teams={teams} vehicles={vehicles} employees={employees} onChanged={load} />}
+      {teams && <SpecialJobs jobs={jobs} teams={teams} vehicles={vehicles} employees={employees} onChanged={reload} />}
 
       <Modal
         opened={modal !== null}
@@ -536,9 +671,13 @@ export default function TeamsPage() {
       >
         {modal && (
           <TeamForm
+            onCreated={reload}
             team={modal.team}
             kind={modal.kind}
             vehicleId={modal.vehicleId}
+            prefill={modal.prefill}
+            free={modal.free}
+            absences={absences}
             teams={all}
             vehicles={vehicles}
             employees={employees}
@@ -546,7 +685,7 @@ export default function TeamsPage() {
             onSaved={() => {
               notifications.show({ color: "teal", message: modal.kind === "sustitucion" ? "Sustitución guardada" : "Equipo guardado" });
               setModal(null);
-              load();
+              reload();
             }}
           />
         )}

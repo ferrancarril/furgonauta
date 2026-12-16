@@ -8,7 +8,6 @@ import {
   Group,
   Menu,
   Modal,
-  MultiSelect,
   Select,
   SimpleGrid,
   Stack,
@@ -35,6 +34,7 @@ import {
 import { fmtDate, todayIso } from "../lib/format";
 import { vehiclesOn } from "../lib/teams";
 import { deleteWithUndo } from "../lib/undo";
+import { CreatableMultiSelect, CreatableSelect } from "./CreatableSelect";
 
 interface VehicleRow {
   vehicleId: string | null;
@@ -57,6 +57,7 @@ function JobForm({
   employees,
   onSaved,
   onCancel,
+  onCreated,
 }: {
   job: SpecialJob | null;
   teams: Team[];
@@ -64,6 +65,8 @@ function JobForm({
   employees: EmployeeListItem[];
   onSaved: () => void;
   onCancel: () => void;
+  /** Tras dar de alta algo desde una de sus listas, para que la pantalla las recargue. */
+  onCreated?: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -179,7 +182,7 @@ function JobForm({
           />
         )}
 
-        <MultiSelect
+        <CreatableMultiSelect create="trabajador" onCreated={onCreated}
           wrapperProps={{ "data-tour": "equipos-trabajo-personas" }}
           label="Personas"
           description="Todas las que van, conductores incluidos. Esos días no cuentan en su equipo habitual."
@@ -198,7 +201,7 @@ function JobForm({
           <Stack gap="xs">
             {v.vehicles.map((row, i) => (
               <Group key={i} gap="xs" wrap="nowrap" align="flex-end">
-                <Select
+                <CreatableSelect create="vehiculo" onCreated={onCreated}
                   aria-label="Vehículo"
                   placeholder="Vehículo"
                   data={vehicleOptions.filter((o) => o.value === row.vehicleId || !v.vehicles.some((x) => x.vehicleId === o.value))}
@@ -386,6 +389,7 @@ export default function SpecialJobs({
       >
         {modal && (
           <JobForm
+            onCreated={onChanged}
             job={modal.job}
             teams={teams}
             vehicles={vehicles}

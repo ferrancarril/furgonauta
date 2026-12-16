@@ -7,14 +7,13 @@ use crate::absences;
 use crate::analytics;
 use crate::backup;
 use crate::calendar;
+use crate::coverage;
 use crate::documents;
 use crate::settings;
-use crate::special_jobs;
 use crate::employees;
 use crate::error::AppResult;
 use crate::fuel;
 use crate::odometer;
-use crate::teams;
 use crate::util::{fmt_date, fmt_thousands, parse_date, DATE_FMT};
 use crate::vehicles;
 
@@ -60,7 +59,8 @@ pub struct Dashboard {
     pub km_this_month: i64,
     /// Cuotas mensuales + seguros prorrateados de los vehículos activos.
     pub monthly_fixed_cost_cents: i64,
-    /// Vehículos con los km al día: con lectura del último día de trabajo (`readings_due`) o posterior.
+    /// Vehículos con los km al día: con lectura del último día de trabajo (`readings_due`) o posterior,
+    /// o parados ese día porque faltaba todo su equipo.
     pub readings_up_to_date: usize,
     /// El último día de trabajo antes de hoy: lo que se mira por la mañana es de ese día.
     pub readings_due: String,
@@ -115,13 +115,16 @@ pub fn build(conn: &Connection, now: NaiveDate) -> AppResult<Dashboard> {
     let mut monthly_fixed_cost_cents = 0;
     let mut readings_up_to_date = 0;
     let readings_due = calendar::previous_work_day(conn, now)?.format(DATE_FMT).to_string();
+    // Un vehículo parado ese día (todo su equipo faltaba) no ha hecho km: no hace falta mirarlo.
+    let due_day = parse_date(&readings_due, "día")?;
+    let parked_on_due: Vec<i64> = coverage::check(conn, due_day, due_day)?.parked.iter().map(|p| p.vehicle_id).collect();
 
     let (month_start, month_end) = odometer::month_bounds(now);
     for item in &items {
         let v = &item.vehicle;
         let history = vehicles::cost_history(conn, v.id)?;
         monthly_fixed_cost_cents += analytics::vehicle_fixed_in_month(v, &history, month_start, month_end);
-        if item.last_reading_date.as_deref().is_some_and(|d| d >= readings_due.as_str()) {
+        if parked_on_due.contains(&v.id) || item.last_reading_date.as_deref().is_some_and(|d| d >= readings_due.as_str()) {
             readings_up_to_date += 1;
         }
         km_by_vehicle.push(VehicleKm { vehicle_id: v.id, plate: v.plate.clone(), km: item.km_this_month });
@@ -244,82 +247,39 @@ pub fn build(conn: &Connection, now: NaiveDate) -> AppResult<Dashboard> {
         });
     }
 
-    // Ausencias de hoy y de los próximos días que dejan un equipo incompleto.
+    // Quién falta hoy, y las ausencias de hoy y de los próximos días que nadie cubre: alguien que
+    // sigue puesto en un equipo o en un trabajo especial un día que le toca trabajar.
     let horizon = (now + Duration::days(ABSENCE_WARN_DAYS)).format(DATE_FMT).to_string();
-    let upcoming = absences::list(conn, &today_iso, &horizon)?;
     let mut absent_today = Vec::new();
-    let staff: std::collections::HashMap<i64, employees::Employee> =
-        employees::all(conn, true)?.into_iter().map(|e| (e.id, e)).collect();
-    let horizon_date = now + Duration::days(ABSENCE_WARN_DAYS);
-    let calendar = crate::calendar::Calendar::load(conn, now, horizon_date)?;
-    let mut people_by_day: std::collections::HashMap<NaiveDate, std::collections::HashMap<i64, teams::Team>> =
-        std::collections::HashMap::new();
-    for a in &upcoming {
-        let Some(who) = staff.get(&a.employee_id) else { continue };
-        // Quien ya no está en la empresa no cuenta como ausente.
-        if who.deactivated_on.as_deref().is_some_and(|off| off < a.start_date.as_str().max(today_iso.as_str())) {
-            continue;
-        }
-        if a.start_date <= today_iso {
+    for a in absences::list(conn, &today_iso, &horizon)? {
+        let gone = employees::get(conn, a.employee_id)?.deactivated_on.is_some_and(|off| off <= today_iso);
+        if a.start_date <= today_iso && !gone {
             absent_today.push(a.employee_name.clone());
         }
-        // El primer día de la ausencia (desde hoy y dentro del aviso) que le tocaba trabajar y en el
-        // que estaba en un equipo: festivos y días libres no dejan a nadie sin ayudante.
-        let mut team = None;
-        let mut d = parse_date(a.start_date.as_str().max(today_iso.as_str()), "inicio")?;
-        let last = parse_date(&a.end_date, "fin")?.min(horizon_date);
-        while d <= last && team.is_none() {
-            if calendar.count(&who.work_days, d, d, crate::calendar::WORKING).working == 1 {
-                let people = match people_by_day.entry(d) {
-                    std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-                    std::collections::hash_map::Entry::Vacant(e) => {
-                        e.insert(teams::people_on(conn, &d.format(DATE_FMT).to_string())?)
-                    }
-                };
-                team = people.get(&a.employee_id).cloned();
-            }
-            d += Duration::days(1);
-        }
-        if let Some(t) = team {
-            let start = parse_date(&a.start_date, "inicio")?;
-            alerts.push(Alert {
-                severity: "warning",
-                subject: a.employee_name.clone(),
-                vehicle_id: Some(t.vehicle_id),
-                employee_id: Some(a.employee_id),
-                message: format!(
-                    "{} del {} al {}: el equipo de {} se queda incompleto",
-                    absences::kind_label(&a.kind),
-                    fmt_date(&a.start_date),
-                    fmt_date(&a.end_date),
-                    t.plate
-                ),
-                due_date: Some(a.start_date.clone()),
-                days: Some((start - now).num_days().max(0)),
-            });
-        }
-        // También si estaba en un trabajo especial esos días (la ausencia se apuntó después).
-        for job in special_jobs::overlapping(conn, &a.start_date, &a.end_date)? {
-            if !job.people.iter().any(|p| p.employee_id == a.employee_id) {
-                continue;
-            }
-            let start = parse_date(job.start_date.as_str().max(a.start_date.as_str()), "inicio")?;
-            alerts.push(Alert {
-                severity: "warning",
-                subject: a.employee_name.clone(),
-                vehicle_id: job.vehicles.first().map(|v| v.vehicle_id),
-                employee_id: Some(a.employee_id),
-                message: format!(
-                    "{} del {} al {}: falta en el trabajo especial «{}»",
-                    absences::kind_label(&a.kind),
-                    fmt_date(&a.start_date),
-                    fmt_date(&a.end_date),
-                    job.name
-                ),
-                due_date: Some(a.start_date.clone()),
-                days: Some((start - now).num_days().max(0)),
-            });
-        }
+    }
+    for g in coverage::gaps(conn, now, now + Duration::days(ABSENCE_WARN_DAYS))? {
+        let start = parse_date(&g.start_date, "inicio")?;
+        let when = if g.start_date == g.end_date {
+            format!("el {}", fmt_date(&g.start_date))
+        } else {
+            format!("del {} al {}", fmt_date(&g.start_date), fmt_date(&g.end_date))
+        };
+        let plate = g.plate.clone().unwrap_or_default();
+        let what = match g.role.as_str() {
+            "conductor" => format!("{plate} se queda sin conductor {when}"),
+            "ayudante" => format!("{plate} se queda sin ayudante {when}"),
+            _ => format!("falta en el trabajo especial «{}» {when}", g.job_name.clone().unwrap_or_default()),
+        };
+        alerts.push(Alert {
+            // Sin conductor el vehículo no sale.
+            severity: if g.role == "conductor" { "danger" } else { "warning" },
+            subject: g.employee_name.clone(),
+            vehicle_id: g.vehicle_id,
+            employee_id: Some(g.employee_id),
+            message: format!("{}: {what}, sin nadie que lo sustituya", absences::kind_label(&g.absence_kind)),
+            due_date: Some(g.start_date.clone()),
+            days: Some((start - now).num_days().max(0)),
+        });
     }
 
     alerts.sort_by_key(|a| (a.severity != "danger", a.days.unwrap_or(i64::MAX)));
@@ -363,7 +323,7 @@ mod tests {
     use crate::absences::{self, AbsenceInput};
     use crate::db::open_in_memory;
     use crate::employees::tests::sample as employee;
-    use crate::teams::TeamInput;
+    use crate::teams::{self, TeamInput};
     use crate::vehicles::{create, tests::sample};
 
     #[test]
@@ -420,7 +380,7 @@ mod tests {
         assert_eq!(dash.alerts[0].severity, "danger");
         assert!(dash.alerts[0].message.starts_with("ITV"));
         assert!(messages.iter().any(|m| m.starts_with("CAP")));
-        assert!(messages.iter().any(|m| m.contains("se queda incompleto")));
+        assert!(messages.iter().any(|m| m.contains("sin nadie que lo sustituya")));
         assert!(messages.iter().any(|m| m.contains("ninguna copia en un USB")));
         assert!(dash.absent_today.is_empty());
 
@@ -470,7 +430,7 @@ mod tests {
                 .unwrap()
                 .alerts
                 .into_iter()
-                .filter(|a| a.message.contains("se queda incompleto"))
+                .filter(|a| a.message.contains("sin nadie que lo sustituya"))
                 .map(|a| a.message)
                 .collect::<Vec<_>>()
         };

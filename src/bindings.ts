@@ -8,7 +8,8 @@ export type Dashboard = { today: string, activeVehicles: number, kmThisMonth: nu
  */
 monthlyFixedCostCents: number, 
 /**
- * Vehículos con los km al día: con lectura del último día de trabajo (`readings_due`) o posterior.
+ * Vehículos con los km al día: con lectura del último día de trabajo (`readings_due`) o posterior,
+ * o parados ese día porque faltaba todo su equipo.
  */
 readingsUpToDate: number, 
 /**
@@ -295,6 +296,42 @@ export type TutorialState = { seenVersion: string | null, done: Array<string>,
  * Si ya hay vehículos o trabajadores: alguien que ya usaba la aplicación.
  */
 hasData: boolean, };
+
+export type FreePerson = { id: number, name: string, role: "conductor" | "ayudante" | "oficina" | "otro", };
+
+export type Gap = { employeeId: number, employeeName: string, 
+/**
+ * Qué hace en el equipo: conductor o ayudante; «trabajo» si es en un trabajo especial.
+ */
+role: "conductor" | "ayudante" | "trabajo", absenceId: number, absenceKind: "vacaciones" | "asuntos_propios" | "permiso" | "baja" | "nacimiento" | "no_retribuido" | "otro", absenceReason: string | null, 
+/**
+ * El equipo (fijo o sustitución) en el que falta.
+ */
+teamId: number | null, teamKind: "fijo" | "sustitucion" | null, 
+/**
+ * O el trabajo especial en el que falta.
+ */
+jobId: number | null, jobName: string | null, vehicleId: number | null, plate: string | null, 
+/**
+ * El compañero de equipo esos días, para proponerlo en la sustitución.
+ */
+partnerId: number | null, partnerName: string | null, startDate: string, endDate: string, 
+/**
+ * Días de trabajo sin cubrir en el tramo.
+ */
+days: number, 
+/**
+ * Conductores y ayudantes que esos días están libres: sin ausencia, sin equipo y sin trabajo.
+ */
+available: Array<FreePerson>, };
+
+export type Parked = { teamId: number, teamKind: "fijo" | "sustitucion", vehicleId: number, plate: string, people: Array<string>, startDate: string, endDate: string, 
+/**
+ * Días de trabajo que se queda parado.
+ */
+days: number, };
+
+export type Coverage = { gaps: Array<Gap>, parked: Array<Parked>, };
 
 export type ExpenseInput = { expenseDate: string, category: "mantenimiento" | "reparacion" | "neumaticos" | "itv" | "tacografo" | "adblue" | "peajes" | "parking" | "lavado" | "multas" | "seguros" | "impuestos" | "alquiler_vehiculos" | "danos" | "dietas" | "formacion" | "telefonia" | "suministros" | "alquiler_local" | "gestoria" | "bancos" | "material" | "otros", vehicleId: number | null, employeeId: number | null, 
 /**

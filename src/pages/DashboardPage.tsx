@@ -101,7 +101,8 @@ function alertTarget(a: Alert): [Page, NavIntent] {
   if (a.subject === "Copia de seguridad") return ["copias", undefined];
   if (a.subject === "Nóminas") return ["trabajadores", { tab: "nominas" }];
   if (a.employeeId != null && a.vehicleId == null) return ["trabajadores", { employeeId: a.employeeId }];
-  if (a.employeeId != null) return ["vacaciones", undefined];
+  // Una ausencia que nadie cubre: se arregla en Equipos, con una sustitución.
+  if (a.employeeId != null) return ["equipos", undefined];
   if (a.vehicleId != null) return ["vehiculos", { vehicleId: a.vehicleId }];
   return ["inicio", undefined];
 }

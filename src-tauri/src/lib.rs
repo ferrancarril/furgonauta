@@ -5,6 +5,7 @@ mod backup;
 mod bindings;
 mod calendar;
 mod commands;
+mod coverage;
 mod dashboard;
 mod db;
 mod documents;
@@ -139,6 +140,7 @@ pub fn run() {
             commands::set_vehicle_active,
             commands::daily_readings,
             commands::previous_work_day,
+            commands::team_coverage,
             commands::save_daily_readings,
             commands::vehicle_readings,
             commands::delete_reading,

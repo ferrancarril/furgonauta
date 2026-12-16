@@ -40,9 +40,11 @@ import {
 import MonthNav from "../components/MonthNav";
 import WorkCalendar from "../components/WorkCalendar";
 import { fmtDate, monthRange } from "../lib/format";
+import { showAllWhenChosen } from "../lib/suggest";
 import { deleteWithUndo } from "../lib/undo";
 import { ABSENCE_COLOR, ABSENCE_LABEL, toOptions } from "../lib/labels";
 import { KIND_HELP, LEAVE_REASONS } from "../lib/leave";
+import { CreatableSelect } from "../components/CreatableSelect";
 
 const KIND_LETTER: Record<AbsenceKind, string> = {
   vacaciones: "V",
@@ -84,6 +86,7 @@ function AbsenceForm({
   onSaved,
   onDeleted,
   onCancel,
+  onCreated,
 }: {
   absence: Absence | null;
   initial?: { employeeId: number; date: string };
@@ -91,6 +94,8 @@ function AbsenceForm({
   onSaved: () => void;
   onDeleted: () => void;
   onCancel: () => void;
+  /** Tras dar de alta algo desde una de sus listas, para que la pantalla las recargue. */
+  onCreated?: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -179,7 +184,7 @@ function AbsenceForm({
     <form onSubmit={form.onSubmit(submit)}>
       <Stack>
         <SimpleGrid cols={2} data-tour="vacaciones-form-tipo">
-          <Select
+          <CreatableSelect create="trabajador" onCreated={onCreated}
             label="Trabajador"
             data={employees.map((e) => ({ value: String(e.id), label: e.name }))}
             searchable
@@ -202,6 +207,7 @@ function AbsenceForm({
         {kind !== "vacaciones" && (
           <Autocomplete
             label="Motivo"
+            filter={showAllWhenChosen}
             placeholder={reasons.length ? "Elige uno o escribe otro" : "Opcional"}
             data={reasons.map((r) => r.reason)}
             {...form.getInputProps("reason")}
@@ -676,6 +682,7 @@ export default function AbsencesPage() {
         {modal && (
           <AbsenceForm
             key={modal.key}
+            onCreated={load}
             absence={modal.absence}
             initial={modal.initial}
             employees={employees}

@@ -94,6 +94,15 @@ export const chapter: TourChapter = {
         "Apunta la aseguradora, lo que cuesta el seguro al año y cuándo vence, y la fecha de la **Próxima ITV**. En las cuentas, el seguro se reparte entre los doce meses.\n\nDebajo, enciende **Lleva tacógrafo** si lo lleva: entonces sale la fecha de su revisión. De cada una de estas fechas te avisa 30 días antes.",
     },
     {
+      id: "form-documentos",
+      since: "0.4.0",
+      modal: true,
+      target: "vehiculos-form-documentos",
+      title: "Sus papeles",
+      body:
+        "Aquí puedes adjuntar los papeles del vehículo: el permiso de circulación, la ficha técnica, la póliza del seguro… y el contrato, que cambia según sea de renting, de leasing o propio. No es obligatorio.\n\nPulsa **Adjuntar** y elige el archivo. Se guarda al guardar el vehículo, en **Documentos**, ya enlazado a él. Si lo subes más tarde desde **Documentos** con este vehículo y ese tipo, también sale aquí.",
+    },
+    {
       id: "form-cancelar",
       since: "0.2.0",
       modal: true,

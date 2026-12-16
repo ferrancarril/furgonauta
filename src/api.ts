@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   Absence,
   AbsenceInput,
+  Coverage,
   Analytics,
   AppInfo,
   BackupStatus,
@@ -179,6 +180,8 @@ export const api = {
   deleteSpecialJob: (id: number) => invoke<TrashId>("delete_special_job", { id }),
 
   listAbsences: (from: string, to: string) => invoke<Absence[]>("list_absences", { from, to }),
+  /** Ausencias que nadie cubre en los equipos y trabajos especiales, y vehículos parados porque falta todo su equipo. */
+  teamCoverage: (from: string, to: string) => invoke<Coverage>("team_coverage", { from, to }),
   createAbsence: (input: AbsenceInput) => invoke<Absence>("create_absence", { input }),
   updateAbsence: (id: number, input: AbsenceInput) => invoke<Absence>("update_absence", { id, input }),
   deleteAbsence: (id: number) => invoke<TrashId>("delete_absence", { id }),

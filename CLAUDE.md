@@ -102,6 +102,11 @@ installer (uploaded as an artifact). Pushing a tag `vX.Y.Z` also creates a GitHu
   the same way. Use `teams::people_on` / `teams::of_vehicle_on` (special job > substitution >
   fixed), and `src/lib/teams.ts` in the UI, never the raw rows. Migration 010 has a Rust data step
   (`db::data_fixes`) that joined the pieces an older version had cut.
+  Absences nobody covers (someone absent on a working day who is still on a team or special job) come
+  from `coverage::check`, which walks day by day with those same rules; both Inicio and Equipos use it.
+  When the driver and the helper of a team are both away on a day, that is not a gap but a parked
+  vehicle (`Parked`): teams take holidays together on purpose. Inicio counts a parked vehicle's km as up
+  to date for that day. A one-person team whose driver is away is still a gap.
 - **Odometer:** a reading with `reset = 1` starts a new count. Never compute distance as
   max − min. Use `odometer::km_between`, which adds up the gaps between consecutive readings and
   skips the jump at a reset.
@@ -129,6 +134,9 @@ installer (uploaded as an artifact). Pushing a tag `vX.Y.Z` also creates a GitHu
   Rates are in hundredths of a percent (`vat_bp`, `irpf_bp`: 2100 = 21 %); the totals maths is mirrored
   in `src/lib/invoices.ts`. The PDF is written by `pdf.rs` (no dependencies: the standard Helvetica
   fonts, WinAnsi text) with the layout in `invoice_pdf.rs`. Verifactu is not implemented yet.
+- **Vehicle papers** are ordinary documents (`owner_type = 'vehiculo'`) linked by type name: the vehicle
+  form lists them per type (`VehicleDocuments.tsx`, types from `DOCUMENT_TYPES` in `lib/labels.ts`) and
+  uploads new ones after the vehicle is saved, without `expires_on` (insurance and ITV already warn).
 - **Files** (ticket and expense photos, archived documents) live under `adjuntos/{tickets,gastos,documentos}`
   in the data folder, referenced by file name in the DB. Backup zips use `/` paths so they restore on
   any OS.
@@ -155,6 +163,12 @@ wraps every `invoke`. Don't hand-edit `bindings.ts`; CI fails if it is stale.
   - `lib/confirm.tsx` (`confirmAction`): Mantine confirmation modal.
   - `lib/dirty.ts`: `useDirty(id, isDirty)` on forms or sheets with unsaved input; navigation in
     `App.tsx` awaits `confirmDiscard()`.
+  - `components/CreatableSelect.tsx`: use it (not a plain `Select`) for any list of vehicles, workers,
+    issuers or clients. Its last option, «Añadir…», opens that record's form on top and picks the new
+    record; the form's `onSaved` returns the saved record for that. Pass the parent's reload as
+    `onCreated`.
+  - `lib/suggest.ts` (`showAllWhenChosen`): give it as `filter` to an `Autocomplete` of suggestions so
+    reopening it after choosing still lists everything.
 - Global behaviour set in `main.tsx`: larger font sizes (the user is older), modals don't close on an
   outside click, and Ctrl+Enter submits the focused form. List rows open their edit form on click
   (`className="clickable-row"`); their action-menu cell calls `stopPropagation` because React bubbles

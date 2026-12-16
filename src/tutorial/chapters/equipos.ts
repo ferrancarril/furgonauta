@@ -26,12 +26,20 @@ export const chapter: TourChapter = {
         "Si hoy hay vehículos, conductores o ayudantes sin equipo, salen arriba en dos recuadros. Si no sale nada, es que todos tienen equipo.\n\nPulsa la matrícula de un vehículo sin equipo y se abre su equipo nuevo, con el vehículo ya puesto.",
     },
     {
+      id: "faltas",
+      since: "0.4.0",
+      target: "equipos-faltas",
+      title: "Ausencias sin cubrir",
+      body:
+        "Aquí salen las personas que estarán de vacaciones, de baja o de permiso y siguen puestas en un equipo sin nadie que las sustituya. Solo cuentan los días que les toca trabajar. Si falta el conductor, sale en rojo: ese vehículo no puede salir.\n\nArriba eliges hasta cuándo mirar: **2 semanas**, **2 meses**, **6 meses** o **1 año**. Debajo de cada una pone quién está libre esos días.\n\nCon **Poner sustitución** se abre la sustitución ya rellena: el vehículo, los días y el compañero que se queda. Solo tienes que elegir quién lo sustituye.\n\nSi el conductor y el ayudante faltan a la vez, por ejemplo porque se van juntos de vacaciones, no es una falta: el vehículo sale debajo como **parado**, y esos días no hace falta apuntar sus km. Si quieres que salga igualmente, pulsa **Que salga igualmente**.",
+    },
+    {
       id: "lista",
       since: "0.2.0",
       target: "equipos-lista",
       title: "Los equipos de siempre",
       body:
-        "Cada fila es un vehículo con su conductor, su ayudante y desde cuándo van juntos. La marca **Próximo** es un equipo que empieza más adelante.\n\nSi hoy alguien está de vacaciones o de baja, sale una marca naranja a su lado. Si hoy está en un trabajo especial, sale el nombre de ese trabajo.\n\nPulsa una fila para cambiarla. En los tres puntos tienes **Terminar equipo** (te pide el último día que trabajaron juntos) y **Borrar (apuntado por error)**.",
+        "Cada fila es un vehículo con su conductor, su ayudante y desde cuándo van juntos. La marca **Próximo** es un equipo que empieza más adelante.\n\nSi hoy alguien está de vacaciones o de baja, sale una marca naranja a su lado, y otra roja, **sin sustituto**, si nadie lo cubre. Si hoy está en un trabajo especial, sale el nombre de ese trabajo.\n\nPulsa una fila para cambiarla. En los tres puntos tienes **Terminar equipo** (te pide el último día que trabajaron juntos) y **Borrar (apuntado por error)**.",
     },
     {
       id: "anteriores",

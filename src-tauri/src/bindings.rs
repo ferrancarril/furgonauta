@@ -29,6 +29,7 @@ mod tests {
     use crate::calendar::{DayCount, Holiday, HolidayInput, HolidayPlace, HolidayProposal, ProposedHoliday, WorkSettings};
     use crate::trash::TrashItem;
     use crate::settings::TutorialState;
+    use crate::coverage::{Coverage, FreePerson, Gap, Parked};
     use crate::invoices::{
         Client, ClientInput, Invoice, InvoiceInput, InvoiceLine, InvoicePdf, InvoiceTemplate, Issuer, IssuerInput, Party,
         TemplateInput, Totals,
@@ -50,6 +51,10 @@ mod tests {
             InvoiceLine, Totals, IssuerInput, Issuer, ClientInput, Client, TemplateInput, InvoiceTemplate, Party,
             InvoiceInput, Invoice, InvoicePdf,
             TutorialState,
+            FreePerson,
+            Gap,
+            Parked,
+            Coverage,
             ExpenseInput, Expense, TeamInput, Team, AbsenceInput, Absence, VacationSummary,
             MonthStat, VehicleStat, CategoryStat, EmployeeStat, Analytics, TrashItem,
             BackupStatus, LocalCopy, ExportResult,

@@ -368,7 +368,7 @@ export default function InvoicesPage() {
         </div>
         <Group gap="xs">
           <Select data-tour="facturas-anio" data={years} value={year} onChange={(y) => y && setYear(y)} w={100} allowDeselect={false} aria-label="Año" />
-          <Button data-tour="facturas-nueva" leftSection={<IconPlus size={18} />} disabled={noSetup} onClick={() => open({ kind: "invoice", invoice: null })}>
+          <Button data-tour="facturas-nueva" leftSection={<IconPlus size={18} />} onClick={() => open({ kind: "invoice", invoice: null })}>
             Nueva factura
           </Button>
         </Group>
@@ -381,7 +381,7 @@ export default function InvoicesPage() {
           <Stack gap="xs">
             <Text size="sm">
               Apunta primero <b>quién factura</b> (tú como autónomo, tu sociedad…, cada uno con sus datos y su numeración) y{" "}
-              <b>a quién</b>. Luego podrás hacer plantillas para las facturas que se repiten cada mes.
+              <b>a quién</b>. Luego podrás hacer plantillas para las facturas que se repiten cada mes. También puedes darlos de alta desde la misma factura: en sus listas, la última opción es <b>Añadir…</b>.
             </Text>
             <Group gap="xs">
               {issuers.length === 0 && (
@@ -467,7 +467,7 @@ export default function InvoicesPage() {
               <Text size="sm" c="dimmed">
                 Las facturas que se repiten: quién factura, a quién, los conceptos y los impuestos. «{"{mes}"}» se cambia por el mes.
               </Text>
-              <Button variant="light" leftSection={<IconPlus size={16} />} disabled={noSetup} onClick={() => open({ kind: "template", template: null })}>
+              <Button variant="light" leftSection={<IconPlus size={16} />} onClick={() => open({ kind: "template", template: null })}>
                 Nueva plantilla
               </Button>
             </Group>
@@ -682,6 +682,7 @@ export default function InvoicesPage() {
         {edit?.kind === "invoice" && (
           <InvoiceForm
             key={edit.key}
+            onCreated={load}
             invoice={edit.invoice}
             issuers={activeIssuers}
             clients={activeClients}
@@ -697,6 +698,7 @@ export default function InvoicesPage() {
         {edit?.kind === "template" && (
           <TemplateForm
             key={edit.key}
+            onCreated={load}
             template={edit.template}
             issuers={activeIssuers}
             clients={activeClients}

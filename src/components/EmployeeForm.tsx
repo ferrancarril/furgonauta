@@ -50,7 +50,7 @@ export default function EmployeeForm({
   onCancel,
 }: {
   employee: Employee | null;
-  onSaved: () => void;
+  onSaved: (saved: Employee) => void;
   onCancel: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -116,9 +116,8 @@ export default function EmployeeForm({
       costsFrom: costChanged ? v.costsFrom : null,
     };
     try {
-      if (employee) await api.updateEmployee(employee.id, input);
-      else await api.createEmployee(input);
-      onSaved();
+      const saved = employee ? await api.updateEmployee(employee.id, input) : await api.createEmployee(input);
+      onSaved(saved);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
