@@ -39,7 +39,7 @@ export const chapter: TourChapter = {
       target: "equipos-plan",
       title: "Cómo sale cada vehículo",
       body:
-        "Este cuadro es el resumen de todo: cada vehículo, cada día de trabajo, y cómo sale después de las ausencias y las sustituciones.\n\n**Completo** en verde; **Sin ayudante** en amarillo; **Sin conductor** en rojo; **Parado** si no va nadie. Debajo pone el motivo, por ejemplo «Pablo en 2215KZP»: si mueves a alguien para cubrir otro vehículo, aquí ves cómo se queda el suyo. La flecha quiere decir que ese día va con una sustitución.\n\nPasa el ratón por una casilla para ver quién va. Si pulsas una amarilla, roja o gris, se abre una sustitución para ese día. En la última fila salen los que están libres.",
+        "Este cuadro es el resumen de todo: cada vehículo, cada día, y cómo sale después de las ausencias y las sustituciones.\n\n**Completo** en verde; **Sin ayudante** en amarillo; **Sin conductor** en rojo; **Parado** si no va nadie. Los días en que no sale ningún vehículo, como los domingos o los festivos, salen en gris; si no quieres verlos, apaga **Ver días sin salidas**. Debajo pone el motivo, por ejemplo «Pablo en 2215KZP»: si mueves a alguien para cubrir otro vehículo, aquí ves cómo se queda el suyo. La flecha quiere decir que ese día va con una sustitución.\n\nPasa el ratón por una casilla para ver quién va. Si pulsas una amarilla, roja o gris, se abre una sustitución para ese día. En la última fila salen los que están libres.",
     },
     {
       id: "lista",

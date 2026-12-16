@@ -1,4 +1,5 @@
-import { Box, Card, Group, ScrollArea, SegmentedControl, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
+import { Box, Card, Group, ScrollArea, SegmentedControl, Stack, Switch, Table, Text, Title, Tooltip } from "@mantine/core";
+import { useState } from "react";
 import { IconArrowsExchange, IconCalendarWeek } from "@tabler/icons-react";
 import dayjs from "dayjs";
 
@@ -70,9 +71,11 @@ export default function TeamPlan({
   onFix: (v: VehicleDay, date: string) => void;
 }) {
   const today = todayIso();
-  // Solo los días en que sale algún vehículo (o falta alguien en uno): los sábados en que solo
-  // trabaja algún ayudante en el almacén no hacen falta.
-  const shown = (days ?? []).filter((d) => d.working && d.vehicles.some((v) => v.status !== "descanso" && v.status !== "sin_equipo"));
+  // Los días en que no sale ningún vehículo (fines de semana, festivos…) se ven en gris; con el
+  // interruptor se pueden esconder.
+  const [showRest, setShowRest] = useState(true);
+  const goesOut = (d: DayPlan) => d.vehicles.some((v) => v.status !== "descanso" && v.status !== "sin_equipo");
+  const shown = (days ?? []).filter((d) => showRest || goesOut(d));
   const plates = shown[0]?.vehicles.map((v) => ({ id: v.vehicleId, plate: v.plate })) ?? [];
   // Por si un vehículo se da de baja o de alta a mitad del plazo.
   for (const d of shown) for (const v of d.vehicles) if (!plates.some((p) => p.id === v.vehicleId)) plates.push({ id: v.vehicleId, plate: v.plate });
@@ -85,17 +88,26 @@ export default function TeamPlan({
           <IconCalendarWeek size={20} />
           <Title order={4}>Cómo sale cada vehículo</Title>
         </Group>
-        <SegmentedControl size="xs" data={RANGES} value={range} onChange={onRange} style={{ flexShrink: 0 }} />
+        <Group gap="md" wrap="nowrap" style={{ flexShrink: 0 }}>
+          <Switch
+            size="sm"
+            label="Ver días sin salidas"
+            checked={showRest}
+            onChange={(e) => setShowRest(e.currentTarget.checked)}
+            data-tour="equipos-plan-descansos"
+          />
+          <SegmentedControl size="xs" data={RANGES} value={range} onChange={onRange} />
+        </Group>
       </Group>
       <Text size="sm" c="dimmed" mb="sm">
-        Cada día de trabajo, con quién sale cada vehículo después de las ausencias y las sustituciones. Si alguien va a cubrir
-        otro vehículo, aquí se ve cómo se queda el suyo. Los días en que no sale ningún vehículo no aparecen. Pasa el ratón por una casilla para ver el detalle; pulsa una en
+        Cada día, con quién sale cada vehículo después de las ausencias y las sustituciones. Si alguien va a cubrir
+        otro vehículo, aquí se ve cómo se queda el suyo. Los días en que no sale ningún vehículo (fines de semana, festivos) salen en gris; puedes esconderlos con «Ver días sin salidas». Pasa el ratón por una casilla para ver el detalle; pulsa una en
         amarillo, rojo o gris para ponerle una sustitución.
         {days && (problems === 0 ? " Ahora mismo todo sale completo." : "")}
       </Text>
       {days === null ? null : shown.length === 0 ? (
         <Text size="sm" c="dimmed">
-          Nadie trabaja esos días.
+          Esos días no sale ningún vehículo.
         </Text>
       ) : (
         <ScrollArea type="auto" offsetScrollbars>
@@ -104,11 +116,11 @@ export default function TeamPlan({
               <Table.Tr>
                 <Table.Th w={92} />
                 {shown.map((d) => (
-                  <Table.Th key={d.date} ta="center" bg={d.date === today ? "blue.0" : undefined}>
+                  <Table.Th key={d.date} ta="center" bg={d.date === today ? "blue.0" : goesOut(d) ? undefined : "gray.1"}>
                     <Text size="xs" c="dimmed" tt="capitalize">
                       {d.date === today ? "Hoy" : dayjs(d.date).format("ddd")}
                     </Text>
-                    <Text size="sm" fw={600}>
+                    <Text size="sm" fw={600} c={goesOut(d) ? undefined : "dimmed"}>
                       {dayjs(d.date).format("D/M")}
                     </Text>
                   </Table.Th>
@@ -141,7 +153,7 @@ export default function TeamPlan({
                               ...(fixable ? ["Pulsa para ponerle una sustitución"] : []),
                             ];
                     return (
-                      <Table.Td key={d.date} p={3}>
+                      <Table.Td key={d.date} p={3} bg={goesOut(d) ? undefined : "gray.0"}>
                         <Tooltip
                           multiline
                           w={260}
@@ -195,7 +207,7 @@ export default function TeamPlan({
                   </Text>
                 </Table.Td>
                 {shown.map((d) => (
-                  <Table.Td key={d.date} p={3}>
+                  <Table.Td key={d.date} p={3} bg={goesOut(d) ? undefined : "gray.0"}>
                     {d.free.length === 0 ? (
                       <Text size="xs" c="dimmed" ta="center">
                         Nadie
